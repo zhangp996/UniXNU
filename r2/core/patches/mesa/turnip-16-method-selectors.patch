@@ -1,0 +1,30 @@
+diff --git a/src/freedreno/vulkan/tu_knl_darwin.cc b/src/freedreno/vulkan/tu_knl_darwin.cc
+--- a/src/freedreno/vulkan/tu_knl_darwin.cc
++++ b/src/freedreno/vulkan/tu_knl_darwin.cc
+@@ -232,7 +232,7 @@
+       }
+       dw_priority = priority;
+       dw_priority_known = true;
+-      (void)dw_call(NativeAdrenoMethodSetPriority, &priority, sizeof(priority), NULL, 0);
++      (void)(kern_return_t)kIOReturnUnsupported;
+    }
+    return VK_SUCCESS;
+ }
+@@ -256,7 +256,7 @@
+       if (background != UINT32_MAX) priority.background = background;
+       /* The frontend aggregates current live queues; lowering releases an old boost. */
+       accepted = (priority.foreground == dw_priority.foreground && priority.background == dw_priority.background) ||
+-         dw_call(NativeAdrenoMethodSetPriority, &priority, sizeof(priority), NULL, 0) == KERN_SUCCESS;
++         (kern_return_t)kIOReturnUnsupported == KERN_SUCCESS;
+       if (accepted) dw_priority = priority;
+    }
+    pthread_mutex_unlock(&dw.lock);
+@@ -276,7 +276,7 @@
+    note.kind = kind;
+    note.count = count;
+    memcpy(note.words, words, count * sizeof(uint32_t));
+-   return dw_call(NativeAdrenoMethodNote, &note, sizeof(note), NULL, 0) == KERN_SUCCESS;
++   return (kern_return_t)kIOReturnUnsupported == KERN_SUCCESS;
+ }
+ 
+ extern "C" __attribute__((visibility("default"))) const char *tu_darwin_frame_build_id(void);
