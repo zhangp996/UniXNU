@@ -93,15 +93,22 @@ def add_data_role_volume(container, store):
 
 
 def mount_volume(device, mount):
-    """Mount it the way the previous seed was mounted: hdiutil -owners off is mount_apfs -o noowners."""
-    result = subprocess.run(['mount_apfs', '-o', 'noowners', device, str(mount)], capture_output=True, text=True)
-    if result.returncode == 0:
-        return
-    retry = subprocess.run(['diskutil', 'mount', '-mountPoint', str(mount), device], capture_output=True, text=True)
-    if retry.returncode:
-        raise SystemExit('cannot mount %s at %s:\nmount_apfs: %s%s\ndiskutil: %s%s'
-                         % (device, mount, (result.stdout or '').strip(), (result.stderr or '').strip(),
-                            (retry.stdout or '').strip(), (retry.stderr or '').strip()))
+    """Mount the volume at mount, where the caller writes the seed's files.
+
+    diskutil apfs addVolume mounts the new volume itself (at /Volumes/<name>), so it is unmounted first; the mount is
+    asserted with os.path.ismount because a volume mounted somewhere else silently packs an empty Data volume."""
+    subprocess.run(['diskutil', 'unmount', device], capture_output=True, text=True)
+    attempts = [['mount_apfs', '-o', 'noowners', device, str(mount)],
+                ['diskutil', 'mount', '-mountPoint', str(mount), device]]
+    failures = []
+    for arguments in attempts:
+        result = subprocess.run(arguments, capture_output=True, text=True)
+        if result.returncode == 0 and os.path.ismount(mount):
+            print('mounted %s at %s' % (device, mount), flush=True)
+            return
+        failures.append('%s -> exit %d %s%s' % (' '.join(arguments), result.returncode,
+                                                (result.stdout or '').strip(), (result.stderr or '').strip()))
+    raise SystemExit('cannot mount %s at %s:\n  %s' % (device, mount, '\n  '.join(failures)))
 
 
 def merge(mount, home, name, values):
@@ -162,6 +169,8 @@ def main():
                          'containers/Data/System', 'containers/Shared/SystemGroup', 'containers/Temp'):
                 (mount / name).mkdir(parents=True, exist_ok=True)
             (mount / 'tmp').chmod(0o1777)
+            copied = sum(len(files) + len(dirs) for _, dirs, files in os.walk(mount))
+            print('populated %s from %s (%d entries)' % (mount, source, copied), flush=True)
             if args.skip_setup:
                 merge(mount, 'mobile', 'com.apple.purplebuddy', dict(SetupDone=True,
                       SetupFinishedAllSteps=True, SetupVersion=11, daemonizeNeedsToRun=False))
@@ -179,7 +188,8 @@ def main():
                     merge(mount, home, name, dict(CAEnableDeepFramebuffer=False,
                           CAEnableFramebufferCompression=False, CAEnableIOSurfaceCompression=False))
         finally:
-            subprocess.run(['umount', str(mount)], check=True)
+            if os.path.ismount(mount):
+                subprocess.run(['umount', str(mount)], check=True)
             subprocess.run(['hdiutil', 'detach', store, '-force'], check=True)
         base = work / 'base.dbr'
         packed_ramdisk.pack(raw, base)
