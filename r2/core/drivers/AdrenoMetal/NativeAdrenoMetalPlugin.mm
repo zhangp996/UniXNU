@@ -33,6 +33,7 @@
 #include "NativeGpuTrace.h"
 #include "NativeMetalBridgePhase.h"
 #include "CacheExport.h"
+#include "NativeVulkanPreflight.h"
 #if !TARGET_OS_OSX
 #include "PrimeShaders.h"
 #endif
@@ -616,6 +617,17 @@ static id deviceForPort(unsigned port) {
         }
         if (!device) {
             gpu->mark(0x68f2);
+            // One-shot Vulkan preflight (NativeVulkanPreflight.h): the runtime keeps the name of the Vulkan call behind its
+            // "VkResultCode(-3)" in its own log, so the same bring-up is repeated here by hand -- instance, physical devices, the
+            // queue family, the device -- on the same Turnip dylib this function already resolved, and every step's VkResult goes to
+            // the kernel's report row (GPU66 PLUGIN report="vk1 ..."), beside the runtime's own reason below in report2. Once per
+            // process, only on this path, its objects destroyed before it returns, so the nil this branch returns is unchanged and no
+            // boot argument is needed.
+            static bool preflight = false;
+            if (!preflight) {
+                preflight = true;
+                vkpreflight::run(turnip, [&](const char *text) { streamText7(*gpu, text); });
+            }
             char text[64];
             snprintf(text, sizeof text, "PUB no device: %.40s", nmb_last_error());
             streamText(*gpu, text);
