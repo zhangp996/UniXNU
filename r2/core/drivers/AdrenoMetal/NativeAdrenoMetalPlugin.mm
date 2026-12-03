@@ -28,6 +28,7 @@
 #include <sys/sysctl.h>
 #include <libkern/OSCacheControl.h>
 #include <objc/message.h>
+#include <objc/runtime.h>
 #include "NativeAdrenoUserTest.h"
 #include "NativeTurnipSwapTest.h"
 #include "NativeGpuTrace.h"
@@ -616,8 +617,10 @@ static id deviceForPort(unsigned port) {
         }
         if (!device) {
             gpu->mark(0x68f2);
-            char text[64];
-            snprintf(text, sizeof text, "PUB no device: %.40s", nmb_last_error());
+            char text[128];
+            Class deviceClass = (Class)objc_getClass("_MTLDevice");
+            snprintf(text, sizeof text, "PROBE _MTLDevice=%zu PUB no device: %.40s",
+                     deviceClass ? class_getInstanceSize(deviceClass) : 0, nmb_last_error());
             streamText(*gpu, text);
             return nil;
         }
