@@ -4,6 +4,8 @@
 // test once, then writes the system log for the UFS log export (NativeOsLogExport.mm) and exits. The test result reaches the kernel through
 // the driver's progress markers and SetMetadata.
 #include <stdlib.h>
+#include <dlfcn.h>
+#include <syslog.h>
 #include "NativeAdrenoUserTest.h"
 
 extern "C" void nativeOsLogExport();
@@ -12,6 +14,17 @@ using MatchingFn = void *(*)(const char *);
 using GetServiceFn = unsigned (*)(unsigned, void *);
 
 int main() {
+    // Diagnostic (2026-12-03): report the _MTLDevice class instance size before the GPU test. The Metal
+    // framework is loaded lazily so the daemon keeps its existing link set; 0 means the class was absent.
+    {
+        void *metal = dlopen("/System/Library/Frameworks/Metal.framework/Metal", RTLD_NOW | RTLD_LOCAL);
+        void *objc = dlopen("/usr/lib/libobjc.A.dylib", RTLD_NOW | RTLD_LOCAL);
+        auto getClass = objc ? (void *(*)(const char *))dlsym(objc, "objc_getClass") : nullptr;
+        auto getSize = objc ? (size_t (*)(void *))dlsym(objc, "class_getInstanceSize") : nullptr;
+        void *device = getClass ? getClass("_MTLDevice") : nullptr;
+        syslog(LOG_ERR, "PROBE _MTLDevice=%zu", device && getSize ? getSize(device) : 0);
+        (void)metal;
+    }
     void *iokit = dlopen("/System/Library/Frameworks/IOKit.framework/IOKit", RTLD_NOW | RTLD_LOCAL);
     if (!iokit) return 1;
     auto matching = (MatchingFn)dlsym(iokit, "IOServiceMatching");
