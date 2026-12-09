@@ -54,7 +54,12 @@ def patch_dtb(dtb, nodes, scratch):
     work = scratch / 'device.dtb'
     work.write_bytes(dtb)
     for node in nodes:
-        run([fdtput, '-c', work, node['path']], capture=True)
+        try:
+            run([fdtput, '-c', work, node['path']], capture=True)
+        except Error:
+            # The BSP device tree may already carry this node; setting its
+            # properties below is enough (fdtput -c fails with FDT_ERR_EXISTS).
+            pass
         for prop in node.get('props', []):
             values = prop['value'] if isinstance(prop['value'], list) else [prop['value']]
             run([fdtput, '-t', prop.get('type', 's'), work, node['path'], prop['name'], *[str(v) for v in values]], capture=True)
@@ -88,6 +93,14 @@ def build(ctx, uefi, fd, dtb, ramdisk=None, output=None):
     if not template and (not dtb or not Path(dtb).is_file()):
         raise Error(f'device tree (--dtb) not found: {dtb}')
     firmware = Path(fd).read_bytes()
+    payload_in_kernel = bool(image.get('payload_in_kernel'))
+    payload_bytes = b''
+    if payload_in_kernel and ramdisk:
+        payload_path = Path(ramdisk)
+        if not payload_path.is_file():
+            raise Error(f'ramdisk not found: {payload_path}')
+        payload_bytes = payload_path.read_bytes()
+        ramdisk = None
     if base is None or size is None:
         raise Error('the Mu-Silicium device config has no [uefi_fd] base and size')
     if len(firmware) != size:
@@ -102,16 +115,17 @@ def build(ctx, uefi, fd, dtb, ramdisk=None, output=None):
             image.update(template_image)
             log('bootimg: using qualified firmware transport with the current DarwinBoot loader')
         else:
-            shim = compile_shim(uefi, base, size, requires_header, scratch)
+            shim = compile_shim(uefi, base, (len(firmware) + len(payload_bytes)) if payload_in_kernel else size,
+                                requires_header, scratch)
             tree = patch_dtb(Path(dtb).read_bytes(), ctx.board.get('bootimg', {}).get('dtb_node', []), scratch)
             if tree[:4] != b'\xd0\x0d\xfe\xed' or struct.unpack_from('>I', tree, 4)[0] != len(tree):
                 raise Error('invalid compiled device tree')
-        combined = shim + firmware
+        combined = shim + firmware + payload_bytes + (struct.pack('<Q', 0x21444E455F444C50) if payload_bytes else b'') + (struct.pack('<Q', 0x21444E455F444C50) if payload_bytes else b'')
         # [bootimg.image] kernel_compression selects the kernel encoding. The
         # default keeps the gzip convention; "none" writes the uncompressed
         # BootShim and firmware blob, which is useful when a vendor ABL is
         # suspected of mishandling the compressed stream.
-        compression = str(image.get('kernel_compression', 'gzip')).lower()
+        compression = 'none' if payload_in_kernel else str(image.get('kernel_compression', 'gzip')).lower()
         if compression not in ('gzip', 'none'):
             raise Error(f'unsupported kernel_compression: {compression}')
         # [bootimg.image] dtb_in_header: some ABLs only boot a header v2 image

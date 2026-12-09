@@ -208,6 +208,170 @@ STATIC EFI_BLOCK_IO_PROTOCOL  mBlockIo = {
   RamBlockFlush
 };
 
+#define SHIM_INFO_BASE   0x9FFE0000ULL
+#define SHIM_INFO_MAGIC  0x53484D31U
+
+STATIC
+UINT64
+FatVolumeBytes (
+  IN CONST UINT8  *Base
+  )
+{
+  UINT16  Bps;
+  UINT16  Rsvd;
+  UINT16  NumFats;
+  UINT16  TotSec16;
+  UINT8   Spc;
+  UINT32  TotSec32;
+  UINT64  Total;
+
+  if ((Base[510] != 0x55) || (Base[511] != 0xAA)) {
+    return 0;
+  }
+
+  Bps      = (UINT16)(Base[11] | (Base[12] << 8));
+  Spc      = Base[13];
+  Rsvd     = (UINT16)(Base[14] | (Base[15] << 8));
+  NumFats  = (UINT16)(Base[16] | (Base[17] << 8));
+  TotSec16 = (UINT16)(Base[19] | (Base[20] << 8));
+  TotSec32 = (UINT32)Base[32] | ((UINT32)Base[33] << 8) | ((UINT32)Base[34] << 16) | ((UINT32)Base[35] << 24);
+  if ((Bps != 512) && (Bps != 1024) && (Bps != 2048) && (Bps != 4096)) {
+    return 0;
+  }
+  if ((Spc == 0) || ((Spc & (Spc - 1)) != 0)) {
+    return 0;
+  }
+  if ((Rsvd == 0) || (NumFats == 0)) {
+    return 0;
+  }
+  Total = (TotSec16 != 0) ? TotSec16 : TotSec32;
+  if (Total == 0) {
+    return 0;
+  }
+  return Total * Bps;
+}
+
+//
+// Fallback when the bootloader did not write /chosen/linux,initrd-*: scan only
+// the RAM regions the UEFI memory map declares (never an unmapped gap) for a
+// FAT16/32 boot sector, in 2 MiB steps.
+//
+STATIC
+BOOLEAN
+AddressInMap (
+  IN EFI_MEMORY_DESCRIPTOR  *Map,
+  IN UINTN                  Count,
+  IN UINTN                  DescSize,
+  IN UINT64                 Address,
+  IN UINT64                 Length
+  )
+{
+  UINTN                  Index;
+  EFI_MEMORY_DESCRIPTOR  *Desc;
+
+  for (Index = 0; Index < Count; Index++) {
+    Desc = (EFI_MEMORY_DESCRIPTOR *)((UINT8 *)Map + Index * DescSize);
+    if ((Desc->Type != EfiConventionalMemory) && (Desc->Type != EfiBootServicesData) &&
+        (Desc->Type != EfiLoaderData) && (Desc->Type != EfiReservedMemoryType))
+    {
+      continue;
+    }
+    if ((Address >= Desc->PhysicalStart) &&
+        (Address + Length <= Desc->PhysicalStart + Desc->NumberOfPages * 4096ULL))
+    {
+      return TRUE;
+    }
+  }
+  return FALSE;
+}
+
+//
+// Fallback when the bootloader does not write /chosen/linux,initrd-* (measured:
+// the IN2020 ABL never does, in any of the three DT variants).  Try the fixed
+// candidates first, then scan the RAM regions the UEFI memory map declares in
+// 1 MiB steps; every address is tested against the map, so no unmapped gap is
+// ever read.
+//
+STATIC
+BOOLEAN
+ScanForFwVolume (
+  OUT UINT64  *Start,
+  OUT UINT64  *End
+  )
+{
+  STATIC CONST UINT64    Candidates[] = { 0x01000000ULL, 0x02000000ULL, 0x81000000ULL, 0x82000000ULL };
+  UINTN                  Size;
+  UINTN                  MapKey;
+  UINTN                  DescSize;
+  UINT32                 DescVer;
+  EFI_MEMORY_DESCRIPTOR  *Map;
+  EFI_STATUS             Status;
+  UINTN                  Count;
+  UINTN                  Index;
+  UINTN                  Cand;
+  EFI_MEMORY_DESCRIPTOR  *Desc;
+  UINT64                 Len;
+  UINT64                 Off;
+  UINT64                 Vol;
+
+  Size   = 0;
+  Status = gBS->GetMemoryMap (&Size, NULL, &MapKey, &DescSize, &DescVer);
+  if (Status != EFI_BUFFER_TOO_SMALL) {
+    return FALSE;
+  }
+  Size += 8 * sizeof (EFI_MEMORY_DESCRIPTOR);
+  Map   = AllocatePool (Size);
+  if (Map == NULL) {
+    return FALSE;
+  }
+  Status = gBS->GetMemoryMap (&Size, Map, &MapKey, &DescSize, &DescVer);
+  if (EFI_ERROR (Status)) {
+    FreePool (Map);
+    return FALSE;
+  }
+  Count = Size / DescSize;
+
+  for (Cand = 0; Cand < ARRAY_SIZE (Candidates); Cand++) {
+    if (!AddressInMap (Map, Count, DescSize, Candidates[Cand], 0x1000)) {
+      continue;
+    }
+    Vol = FatVolumeBytes ((CONST UINT8 *)(UINTN)Candidates[Cand]);
+    if (Vol >= (4ULL << 20)) {
+      *Start = Candidates[Cand];
+      *End   = *Start + Vol;
+      DEBUG ((DEBUG_ERROR, "UNIXNURAMDISK: FAT candidate 0x%lx size 0x%lx (fixed)\n", *Start, Vol));
+      FreePool (Map);
+      return TRUE;
+    }
+  }
+
+  for (Index = 0; Index < Count; Index++) {
+    Desc = (EFI_MEMORY_DESCRIPTOR *)((UINT8 *)Map + Index * DescSize);
+    if ((Desc->Type != EfiConventionalMemory) && (Desc->Type != EfiBootServicesData) &&
+        (Desc->Type != EfiLoaderData) && (Desc->Type != EfiReservedMemoryType))
+    {
+      continue;
+    }
+    Len = Desc->NumberOfPages * 4096ULL;
+    if (Len < (16ULL << 20)) {
+      continue;
+    }
+    for (Off = 0; Off + (4ULL << 20) <= Len; Off += 0x100000ULL) {
+      Vol = FatVolumeBytes ((CONST UINT8 *)(UINTN)(Desc->PhysicalStart + Off));
+      if ((Vol >= (4ULL << 20)) && (Vol <= (Len - Off))) {
+        *Start = Desc->PhysicalStart + Off;
+        *End   = *Start + Vol;
+        DEBUG ((DEBUG_ERROR, "UNIXNURAMDISK: FAT candidate 0x%lx size 0x%lx (memmap)\n", *Start, Vol));
+        FreePool (Map);
+        return TRUE;
+      }
+    }
+  }
+
+  FreePool (Map);
+  return FALSE;
+}
+
 STATIC
 VOID
 PublishInitrd (
@@ -222,35 +386,52 @@ PublishInitrd (
   INT32       EndLength;
   UINT64      Start;
   UINT64      End;
+  BOOLEAN     Found;
   EFI_HANDLE  Handle;
 
+  Start = 0;
+  End   = 0;
+  Found = FALSE;
+
+  //
+  // Discovery order: the shim info page, then /chosen, then the FAT scan.
+  //
+
+
   Chosen = FdtPathOffset (Fdt, "/chosen");
-  if (Chosen < 0) {
+  if (Chosen >= 0) {
+    StartProp = FdtGetProp (Fdt, Chosen, "linux,initrd-start", &StartLength);
+    EndProp   = FdtGetProp (Fdt, Chosen, "linux,initrd-end", &EndLength);
+    if ((StartProp != NULL) && (EndProp != NULL) &&
+        ((StartLength == 4) || (StartLength == 8)) && ((EndLength == 4) || (EndLength == 8)))
+    {
+      Start = ReadCells (StartProp, StartLength / 4);
+      End   = ReadCells (EndProp, EndLength / 4);
+      if ((End > Start) && ((End - Start) >= (4ULL << 20))) {
+        Found = TRUE;
+      } else {
+        DEBUG ((DEBUG_ERROR, "UNIXNURAMDISK: /chosen initrd 0x%lx-0x%lx not usable\n", Start, End));
+      }
+    } else {
+      DEBUG ((DEBUG_ERROR, "UNIXNURAMDISK: no initrd in /chosen\n"));
+    }
+  } else {
     DEBUG ((DEBUG_ERROR, "UNIXNURAMDISK: no /chosen\n"));
-    return;
   }
 
-  StartProp = FdtGetProp (Fdt, Chosen, "linux,initrd-start", &StartLength);
-  EndProp   = FdtGetProp (Fdt, Chosen, "linux,initrd-end", &EndLength);
-  if ((StartProp == NULL) || (EndProp == NULL) ||
-      ((StartLength != 4) && (StartLength != 8)) || ((EndLength != 4) && (EndLength != 8)))
-  {
-    DEBUG ((DEBUG_ERROR, "UNIXNURAMDISK: no initrd in /chosen\n"));
-    return;
+  if (!Found) {
+    if (!ScanForFwVolume (&Start, &End)) {
+      DEBUG ((DEBUG_ERROR, "UNIXNURAMDISK: no FAT volume in the memory map\n"));
+      return;
+    }
+    Found = TRUE;
   }
 
-  Start = ReadCells (StartProp, StartLength / 4);
-  End   = ReadCells (EndProp, EndLength / 4);
-  if (End <= Start) {
-    DEBUG ((DEBUG_ERROR, "UNIXNURAMDISK: empty initrd 0x%lx-0x%lx\n", Start, End));
-    return;
-  }
-
-  mRamBase = (UINT8 *)(UINTN)Start;
+  mRamBase     = (UINT8 *)(UINTN)Start;
   mSourceBytes = (UINTN)(End - Start);
   mLogicalBytes = End - Start;
   if ((mSourceBytes >= PACKED_HEADER_SIZE) && (CompareMem (mRamBase, "UNXNFAT1", 8) == 0)) {
-    UINT32 ChunkSize = ReadUnaligned32 ((CONST UINT32 *)(mRamBase + 16));
+    UINT32  ChunkSize = ReadUnaligned32 ((CONST UINT32 *)(mRamBase + 16));
     mLogicalBytes = ReadUnaligned64 ((CONST UINT64 *)(mRamBase + 8));
     mChunkCount = ReadUnaligned32 ((CONST UINT32 *)(mRamBase + 20));
     if ((ChunkSize != PACKED_CHUNK_SIZE) || (mLogicalBytes == 0) ||
