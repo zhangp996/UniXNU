@@ -318,7 +318,7 @@ def generate(dtb, config, *, unique_chip_id=None, data=False, trust=False, addon
         raise Error('Pass --unique-chip-id HEX for this board')
     if options.get('owned_memory_size'):
         size = int(str(options['owned_memory_size']), 0)
-        if not 0x10000000 <= size <= 0x400000000 or size % 0x200000:
+        if not 0x4000000 <= size <= 0x400000000 or size % 0x200000:
             raise Error('Owned memory must be 256 MiB to 16 GiB in 2 MiB steps')
         chosen.append(('darwinboot-memory-size', struct.pack('<Q', size)))
     # A table DarwinBoot fills with the ranges of the window the kernel must not use (gaps between DRAM banks, memory the firmware
@@ -370,7 +370,9 @@ def generate(dtb, config, *, unique_chip_id=None, data=False, trust=False, addon
         if child not in PROPERTY_TYPES and not isinstance(value, dict):
             raise Error(f'ADT node chosen: {child} is neither a property type nor a child node')
     chosen_children = [platform_node(child, value) for child, value in chosen_table.items() if child not in PROPERTY_TYPES]
-    mappings = [('PackedRAMDisk' if options.get('packed_data_ramdisk') else 'RAMDisk', bytes(16))] if data else []
+    # Always emit the RAMDisk placeholder: DarwinBoot checks every input (including a Ramdisk
+    # pointer) against a matching memory-map slot and returns EFI_COMPROMISED_DATA otherwise.
+    mappings = [('PackedRAMDisk' if options.get('packed_data_ramdisk') else 'RAMDisk', bytes(16))]
     mappings += [('TrustCache', bytes(16))] if trust else []
     mappings += [('GpuAddon', bytes(16))] if addon else []
     mappings += [('RootPolicies', bytes(16))] if root_policies else []
