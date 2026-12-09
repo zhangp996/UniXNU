@@ -26,8 +26,8 @@
   0xC0000000+3 GiB，`RAM Bank 3` = 0x180000000+4 GiB（正好
   `0x1_80000000..0x2_80000000`，4 GiB 连续窗口）。
 - DarwinBoot 采用 **10-27 sheng 源码**
-  `../uefi/patches/unixnu/DarwinBootPkg/Driver/DarwinBoot.c`（子模块本地提交
-  `dfac28a`，基于 `59fcf5d`）。重建实测 PE **20,480 B**（`.text 0x34D0/13,824`、
+  `../uefi/patches/unixnu/DarwinBootPkg/Driver/DarwinBoot.c`（core 仓以普通文件 vendor，提交
+  `c794b7d`，无 gitlink）。重建实测 PE **20,480 B**（`.text 0x34D0/13,824`、
   `.data 0x1070/4,608`，4 节，无调试目录）；参考 PE **22,016 B**
   （`.text 0x3A08/15,360`、`.data 0x1084/4,608`）。差 = text +1,536 / data +0x14，
   正好是参考 PE 里多出的 **RootPolicies/VROOTB01/`com.apple.kernel`** 支持
@@ -77,9 +77,10 @@
   Driver/DarwinBoot.c`（sha256 `e62e6e5d…`，768 行）。它与公开
   `UniXNU/DarwinBoot` 的任何提交都不相同（逐提交比哈希无匹配），属于 sheng
   设备线自己维护的版本，符合评审 2 的“不要用笼统 upstream”要求。
-- 子模块改动：在 `59fcf5d` 之上提交 `dfac28a`
-  “DarwinBoot: adopt the sheng 10-27 reference source for IN2020”，父仓 gitlink
-  指向该提交；不再有未提交的 +199/-18。
+- 仓内落盘方式：`d7187c4` 只删了 `.gitmodules`，gitlink `dfac28a` 仍指向
+  一个只存在于本地子模块克隆、UniXNU/DarwinBoot 无法提供的提交；`c794b7d`
+  把整棵 `drivers/DarwinBoot` 作为普通文件提交（tree `14c2835`，DarwinBoot.c
+  sha256 `e62e6e5d…`），fresh clone 直接可构建，不再有未提交的 +199/-18。
 - 重建实测（同一 `build_plain.sh`，RELEASE_CLANGPDB）：
 
 | 版本 | PE | .text (virt/raw) | .data (virt/raw) | 特征字符串 |
@@ -205,7 +206,7 @@ sha256 `96f873df1f5b6b39dbc15d23f8ac04585f7c8c7fce687e80c0ff458951737edb`。
 
 | 仓库 | 文件 | 改动 |
 | --- | --- | --- |
-| DarwinBoot 子模块 | `DarwinBootPkg/Driver/DarwinBoot.c` | 换成 10-27 sheng 参考源码（本地提交 `dfac28a`） |
+| core（vendored） | `drivers/DarwinBoot/**` | 换成 10-27 sheng 参考源码并以普通文件提交（`c794b7d`，无 gitlink） |
 | core `/opt/UniXNU` | `scripts/unixnu/payload.py` | trust cache IMG4 解包 + fileset 包装 |
 | core | `profiles/os/ios-16.5-20F66/REFERENCE-ADOPTION.md` | 本记录 |
 | uefi | `Platforms/OnePlus/instantnoodlepPkg/Library/MemoryMapLib/MemoryMapLib.c` | 换成 10-27 参考源码（46 条） |
