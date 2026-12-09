@@ -21,6 +21,20 @@ from .util import Error, expand, log, run, sha256_file, tool
 
 EPOCH = 315532800   # 1980-01-01, the first FAT timestamp; keeps the volume reproducible
 
+# Where the platform seed comes from when the board does not say. A seed is
+# installation state: every payload build of one installation must reuse it, and
+# it is never committed, so the reports record the value and this provenance.
+SEED_SOURCE = 'local build input (--unique-chip-id, UNIXNU_UNIQUE_CHIP_ID or unixnu.local.toml), not committed'
+
+
+def seed_record(ctx, seed):
+    """The platform seed as the build records know it: the ADT value and where it came from."""
+    if not seed:
+        return {'unique_chip_id': None, 'unique_chip_id_source': None}
+    adt = ctx.board.get('payload', {}).get('adt', {})
+    return {'unique_chip_id': f'0x{int(str(seed), 16):x}',
+            'unique_chip_id_source': adt.get('unique_chip_id_source') or SEED_SOURCE}
+
 
 def paths(ctx):
     out = ctx.work / 'payload'
@@ -280,7 +294,8 @@ def build(ctx, kernel=None):
     if content > size * 1024 * 1024:
         raise Error(f'the payload files take {content >> 20} MiB; raise size_mib (now {size}) in board.toml [payload]')
     write_volume(stage, image, spec.get('volume', 'UNIXNU')[:11], size)
-    data_report = {'kernel_sha256': sha256_file(kernel), 'payload_kernel_sha256': sha256_file(payloads / 'kernel.macho'),
+    data_report = {**seed_record(ctx, seed), 'size_mib': size,
+                   'kernel_sha256': sha256_file(kernel), 'payload_kernel_sha256': sha256_file(payloads / 'kernel.macho'),
                    'adt_sha256': sha256_file(payloads / 'kernel.macho.adt'), 'kernel_args': line,
                    'trust_cache_sha256': sha256_file(trust) if trust else None, 'gpu_addon_sha256': sha256_file(addon) if addon else None,
                    'data_ramdisk_sha256': sha256_file(data) if data else None, 'skip_setup': bool(getattr(args, 'skip_setup', False)), 'panic_screen': bool(spec.get('panic_screen')),

@@ -151,6 +151,15 @@ kernel_args = ["-v", "serial=3", "debug=0x14e"]
 | `pagesize` | 整数 | 镜像页大小 |
 | `header_version` | 整数 | Android 启动镜像 header 版本 |
 | `kernel_compression` | 字符串 | `gzip`（默认）或 `none`，决定内核在启动镜像中的存储方式 |
+| `ramdisk_offset` | 整数 | 内存盘相对 `base` 的加载地址偏移 |
+| `dtb_offset` | 整数 | 设备树相对 `base` 的加载地址偏移 |
+| `dtb_in_header` | 布尔 | 把设备树放进 v2 header 的 `dtb` 字段，而不是追加在内核之后 |
+| `ramdisk_compression` | 字符串 | `none`（默认）或 `uefi-chunks`，决定载荷内存盘的存储方式 |
+
+内存盘加载在 `base + ramdisk_offset`，设备树加载在 `base + dtb_offset`。原厂布局在
+`0x01000000` 和 `0x01f00000` 之间只留 15 MiB，更大的载荷必须用 `ramdisk_offset`
+把内存盘移到设备树之后（启动镜像里对应 `--ramdisk-addr`）。内存盘区间与设备树区间
+重叠时 `bootimg` 会拒绝该镜像。见[把 payload 放进 vendor_boot](/zh/guide/boot#vendor-boot-负载)。
 
 ### [[bootimg.dtb_node]]
 
@@ -194,6 +203,7 @@ kernel_args = ["-v", "serial=3", "debug=0x14e"]
 | `packed_data_ramdisk` | 布尔 | 使用 packed Data 格式 |
 | `ipad_identity` | 布尔 | 写入 Apple 设备身份属性 |
 | `unique_chip_id` | 字符串 | 种子必需时写 `required` |
+| `unique_chip_id_source` | 字符串 | 种子的来源，写入 `payload.json` 和运行时输入记录 |
 
 ### [payload.runtime]
 

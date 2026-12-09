@@ -154,6 +154,17 @@ profile list belongs in the override of the profile that uses it.
 | `pagesize` | integer | Image page size |
 | `header_version` | integer | Android boot image header version |
 | `kernel_compression` | string | `gzip` (default) or `none`; selects how the kernel is stored in the boot image |
+| `ramdisk_offset` | integer | Ramdisk load address offset from `base` |
+| `dtb_offset` | integer | Device-tree load address offset from `base` |
+| `dtb_in_header` | boolean | Put the device tree in the v2 header `dtb` field instead of appending it to the kernel |
+| `ramdisk_compression` | string | `none` (default) or `uefi-chunks`; how the payload ramdisk is stored |
+
+The ramdisk is loaded at `base + ramdisk_offset` and the device tree at
+`base + dtb_offset`. The stock layout keeps only 15 MiB between `0x01000000` and
+`0x01f00000`, so a larger payload must relocate the ramdisk above the device tree
+with `ramdisk_offset` (the `--ramdisk-addr` equivalent for a boot image).
+`bootimg` refuses an image whose ramdisk range overlaps the DTB range. See
+[payload in vendor_boot](/guide/boot#vendor-boot-payload).
 
 ### [[bootimg.dtb_node]]
 
@@ -197,6 +208,7 @@ Types are `s` for string, `x` for hex cells, `i` for decimal cells, `u` for unsi
 | `packed_data_ramdisk` | boolean | Use the packed Data format |
 | `ipad_identity` | boolean | Write the Apple device identity properties |
 | `unique_chip_id` | string | `required` when the seed is mandatory |
+| `unique_chip_id_source` | string | Provenance of the seed, recorded in `payload.json` and the runtime inputs record |
 
 ### [payload.runtime]
 

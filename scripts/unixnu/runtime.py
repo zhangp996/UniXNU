@@ -136,6 +136,9 @@ def prepare(ctx, kernel_build=False):
         args.trust_cache = str(trust)
     inputs = {name: {'path': str(path), 'sha256': sha256_file(Path(path))}
               for name, path in [('data_ramdisk', seed), ('trust_cache', trust), ('gpu_addon', addon)] if path}
-    (out / 'inputs.json').write_text(json.dumps(dict(inputs=inputs, data_volume_uuid=identity), indent=2) + '\n')
+    from .payload import seed_record
+    record = dict(inputs=inputs, data_volume_uuid=identity)
+    record.update(seed_record(ctx, getattr(args, 'unique_chip_id', None) or os.environ.get('UNIXNU_UNIQUE_CHIP_ID')))
+    (out / 'inputs.json').write_text(json.dumps(record, indent=2) + '\n')
     log(f'runtime: Data UUID {identity}; preserved seed sha256 {inputs["data_ramdisk"]["sha256"]}')
     ctx._runtime_prepared = True
