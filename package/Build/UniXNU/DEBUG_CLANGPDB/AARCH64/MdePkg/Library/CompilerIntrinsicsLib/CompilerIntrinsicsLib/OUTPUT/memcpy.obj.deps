@@ -1,0 +1,6 @@
+/opt/UniXNU/package/Build/UniXNU/DEBUG_CLANGPDB/AARCH64/MdePkg/Library/CompilerIntrinsicsLib/CompilerIntrinsicsLib/OUTPUT/memcpy.obj:   /opt/UniXNU/package/Mu_Basecore/MdePkg/Library/CompilerIntrinsicsLib/memcpy.c \
+  /opt/UniXNU/package/Build/UniXNU/DEBUG_CLANGPDB/AARCH64/MdePkg/Library/CompilerIntrinsicsLib/CompilerIntrinsicsLib/DEBUG/AutoGen.h \
+  /opt/UniXNU/package/Mu_Basecore/MdePkg/Include/Base.h \
+  /opt/UniXNU/package/Mu_Basecore/MdePkg/Include/AArch64/ProcessorBind.h
+
+# Updated 

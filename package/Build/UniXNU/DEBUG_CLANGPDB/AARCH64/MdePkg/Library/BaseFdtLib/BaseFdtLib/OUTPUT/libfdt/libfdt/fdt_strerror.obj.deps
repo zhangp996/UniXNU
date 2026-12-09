@@ -1,0 +1,19 @@
+/opt/UniXNU/package/Build/UniXNU/DEBUG_CLANGPDB/AARCH64/MdePkg/Library/BaseFdtLib/BaseFdtLib/OUTPUT/libfdt/libfdt/fdt_strerror.obj:   /opt/UniXNU/package/Mu_Basecore/MdePkg/Library/BaseFdtLib/libfdt/libfdt/fdt_strerror.c \
+  /opt/UniXNU/package/Build/UniXNU/DEBUG_CLANGPDB/AARCH64/MdePkg/Library/BaseFdtLib/BaseFdtLib/DEBUG/AutoGen.h \
+  /opt/UniXNU/package/Mu_Basecore/MdePkg/Include/Base.h \
+  /opt/UniXNU/package/Mu_Basecore/MdePkg/Include/AArch64/ProcessorBind.h \
+  /opt/UniXNU/package/Mu_Basecore/MdePkg/Library/BaseFdtLib/libfdt/libfdt/libfdt_env.h \
+  /opt/UniXNU/package/Mu_Basecore/MdePkg/Library/BaseFdtLib/stdbool.h \
+  /opt/UniXNU/package/Mu_Basecore/MdePkg/Library/BaseFdtLib/LibFdtSupport.h \
+  /opt/UniXNU/package/Mu_Basecore/MdePkg/Include/Library/BaseLib.h \
+  /opt/UniXNU/package/Mu_Basecore/MdePkg/Include/Library/BaseMemoryLib.h \
+  /opt/UniXNU/package/Mu_Basecore/MdePkg/Library/BaseFdtLib/stddef.h \
+  /opt/UniXNU/package/Mu_Basecore/MdePkg/Library/BaseFdtLib/stdint.h \
+  /opt/UniXNU/package/Mu_Basecore/MdePkg/Library/BaseFdtLib/stdlib.h \
+  /opt/UniXNU/package/Mu_Basecore/MdePkg/Library/BaseFdtLib/string.h \
+  /opt/UniXNU/package/Mu_Basecore/MdePkg/Library/BaseFdtLib/limits.h \
+  /opt/UniXNU/package/Mu_Basecore/MdePkg/Library/BaseFdtLib/libfdt/libfdt/fdt.h \
+  /opt/UniXNU/package/Mu_Basecore/MdePkg/Library/BaseFdtLib/libfdt/libfdt/libfdt.h \
+  /opt/UniXNU/package/Mu_Basecore/MdePkg/Library/BaseFdtLib/libfdt/libfdt/libfdt_internal.h
+
+# Updated 

@@ -1,0 +1,10 @@
+/opt/UniXNU/package/Build/Conf/build_rule.txt
+/opt/UniXNU/package/Build/Conf/tools_def.txt
+/opt/UniXNU/package/Build/UniXNU/DEBUG_CLANGPDB/AARCH64/TOOLS_DEF.AARCH64
+/opt/UniXNU/package/Build/UniXNU/DEBUG_CLANGPDB/BuildOptions
+/opt/UniXNU/package/Build/UniXNU/DEBUG_CLANGPDB/PcdTokenNumber
+/opt/UniXNU/package/Mu_Basecore/MdePkg/MdeLibs.dsc.inc
+/opt/UniXNU/package/Mu_Basecore/MdePkg/MdePkg.dec
+/opt/UniXNU/package/UniXNUPkg/Test/UniXNUTest.dec
+/opt/UniXNU/package/UniXNUPkg/UniXNUPkg.dec
+/opt/UniXNU/package/UniXNUPkg/UniXNUPkg.dsc

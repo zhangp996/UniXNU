@@ -1,0 +1,31 @@
+
+
+-include /opt/UniXNU/package/Build/UniXNU/DEBUG_CLANGPDB/AARCH64/UniXNUPkg/Library/UniXNULib/UniXNULib/OUTPUT/Kext.obj.deps
+
+-include /opt/UniXNU/package/Build/UniXNU/DEBUG_CLANGPDB/AARCH64/UniXNUPkg/Library/UniXNULib/UniXNULib/OUTPUT/Ui.obj.deps
+
+-include /opt/UniXNU/package/Build/UniXNU/DEBUG_CLANGPDB/AARCH64/UniXNUPkg/Library/UniXNULib/UniXNULib/OUTPUT/Menu.obj.deps
+
+-include /opt/UniXNU/package/Build/UniXNU/DEBUG_CLANGPDB/AARCH64/UniXNUPkg/Library/UniXNULib/UniXNULib/OUTPUT/Boot.obj.deps
+
+-include /opt/UniXNU/package/Build/UniXNU/DEBUG_CLANGPDB/AARCH64/UniXNUPkg/Library/UniXNULib/UniXNULib/OUTPUT/Main.obj.deps
+
+-include /opt/UniXNU/package/Build/UniXNU/DEBUG_CLANGPDB/AARCH64/UniXNUPkg/Library/UniXNULib/UniXNULib/OUTPUT/Logo.obj.deps
+
+-include /opt/UniXNU/package/Build/UniXNU/DEBUG_CLANGPDB/AARCH64/UniXNUPkg/Library/UniXNULib/UniXNULib/OUTPUT/Toml.obj.deps
+
+-include /opt/UniXNU/package/Build/UniXNU/DEBUG_CLANGPDB/AARCH64/UniXNUPkg/Library/UniXNULib/UniXNULib/OUTPUT/Inject.obj.deps
+
+-include /opt/UniXNU/package/Build/UniXNU/DEBUG_CLANGPDB/AARCH64/UniXNUPkg/Library/UniXNULib/UniXNULib/OUTPUT/Config.obj.deps
+
+-include /opt/UniXNU/package/Build/UniXNU/DEBUG_CLANGPDB/AARCH64/UniXNUPkg/Library/UniXNULib/UniXNULib/OUTPUT/Volume.obj.deps
+
+-include /opt/UniXNU/package/Build/UniXNU/DEBUG_CLANGPDB/AARCH64/UniXNUPkg/Library/UniXNULib/UniXNULib/OUTPUT/UiOcLike.obj.deps
+
+-include /opt/UniXNU/package/Build/UniXNU/DEBUG_CLANGPDB/AARCH64/UniXNUPkg/Library/UniXNULib/UniXNULib/OUTPUT/FontOcLike.obj.deps
+
+-include /opt/UniXNU/package/Build/UniXNU/DEBUG_CLANGPDB/AARCH64/UniXNUPkg/Library/UniXNULib/UniXNULib/OUTPUT/Slice.obj.deps
+
+-include /opt/UniXNU/package/Build/UniXNU/DEBUG_CLANGPDB/AARCH64/UniXNUPkg/Library/UniXNULib/UniXNULib/OUTPUT/Font.obj.deps
+
+               

@@ -1,0 +1,7 @@
+/opt/UniXNU/package/Build/UniXNU/DEBUG_CLANGPDB/AARCH64/MdePkg/Library/BaseLib/BaseLib/OUTPUT/AArch64/CpuBreakpoint.obj:   /opt/UniXNU/package/Mu_Basecore/MdePkg/Library/BaseLib/AArch64/CpuBreakpoint.S \
+  /opt/UniXNU/package/Build/UniXNU/DEBUG_CLANGPDB/AARCH64/MdePkg/Library/BaseLib/BaseLib/DEBUG/AutoGen.h \
+  /opt/UniXNU/package/Mu_Basecore/MdePkg/Include/Base.h \
+  /opt/UniXNU/package/Mu_Basecore/MdePkg/Include/AArch64/ProcessorBind.h \
+  /opt/UniXNU/package/Mu_Basecore/MdePkg/Include/Library/PcdLib.h
+
+# Updated 

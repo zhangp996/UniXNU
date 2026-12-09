@@ -1,0 +1,3 @@
+gCommandLineDefines: {'ARCH': 'AARCH64'}
+BuildOptionPcd: []
+Active Platform: /opt/UniXNU/package/UniXNUPkg/UniXNUPkg.dsc

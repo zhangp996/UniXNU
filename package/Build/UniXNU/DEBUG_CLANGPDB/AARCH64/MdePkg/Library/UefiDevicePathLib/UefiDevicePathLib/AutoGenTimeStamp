@@ -1,0 +1,8 @@
+/opt/UniXNU/package/Mu_Basecore/MdePkg/Library/UefiDevicePathLib/DevicePathUtilitiesDxeSmm.c
+/opt/UniXNU/package/Mu_Basecore/MdePkg/Library/UefiDevicePathLib/DevicePathToText.c
+/opt/UniXNU/package/Mu_Basecore/MdePkg/Library/UefiDevicePathLib/UefiDevicePathLib.inf
+/opt/UniXNU/package/Mu_Basecore/MdePkg/Library/UefiDevicePathLib/UefiDevicePathLib.c
+/opt/UniXNU/package/Mu_Basecore/MdePkg/Library/UefiDevicePathLib/UefiDevicePathLib.h
+/opt/UniXNU/package/Build/UniXNU/DEBUG_CLANGPDB/AARCH64/MdePkg/Library/UefiDevicePathLib/UefiDevicePathLib/DEBUG/AutoGen.h
+/opt/UniXNU/package/Mu_Basecore/MdePkg/Library/UefiDevicePathLib/DevicePathUtilities.c
+/opt/UniXNU/package/Mu_Basecore/MdePkg/Library/UefiDevicePathLib/DevicePathFromText.c

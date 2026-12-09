@@ -1,0 +1,119 @@
+# iOS 16.5 (20F66) on the OnePlus 8 Pro (IN2020 / SM8250) - xnu-8796 source variant.
+
+# The shipped kernelcache.release.iphone10b is Darwin 22.5.0,
+# root:xnu-8796.122.4~1/RELEASE_ARM64_T8015.
+#
+# This profile builds the kernel from the matching source generation instead of
+# the shared 10063 source: apple-oss-distributions/xnu tag xnu-8796.121.2 at
+# c54f35ca767986246321eb901baf8f5ff7923f6a (Apple publishes no 8796.122.4 tag;
+# the 122.4/121.2 delta is recorded in PATCH-TRIAGE.md).  It is a parallel
+# profile so profiles/os/ios-16.5-20F66 can keep its own source pin.
+#
+# The 8796 patch series is profiles/arch/arm64/patches/xnu-8796/series: the 10063
+# arm64 series does not apply to this source without the rebases recorded there.
+
+["os"]
+"name" = "ios-16.5-20F66-8796"
+"arch" = "arm64"
+"darwin" = "22.5.0"
+"xnu_version" = "8796.121.2"
+"xnu_revision" = "c54f35ca767986246321eb901baf8f5ff7923f6a"
+"driverkit_tag" = "xnu-8796.121.2"
+"trustcache_tag" = "xnu-8796.101.5"
+"abi" = []
+
+["ipsw"]
+"url" = "/mnt/c/Users/132/Downloads/iPhone10,3,iPhone10,6_16.5_20F66_Restore.ipsw"
+"product" = "iPhone10,3"
+"version" = "16.5"
+"build" = "20F66"
+"device_class" = "d22ap"
+"chip_id" = 0x8015
+"board_id" = 0x06
+"fetch" = ["KernelCache", "DeviceTree", "StaticTrustCache", "Cryptex1,SystemTrustCache"]
+
+["ipsw"."sha256"]
+"096-04088-077.dmg" = "14a9e57f31e1f64bac1fbff2d20d34d20210530b03e700d6279a0ef7a7a370b27ac17cd257c880e60bd16e2b26bc754f"
+"096-04666-078.dmg" = "f778d9abf553a111a3eb36d7e2c5b18569d4d7ca119d20156c8e0a910469e79be720e1c217f1f7af98a73ecd62bdf411"
+
+["kernel"]
+# xnu-8796 needs its own arm64 series; the 10063 series is left to the other profile.
+"patch_series" = ["arch:patches/xnu-8796/series", "soc:patches/xnu/series", "os:patches/xnu/series", "device:patches/xnu/series"]
+
+# TODO: "kernel" is the path of the built mach...unstripped.noctf once the XNU
+# build has run; "slide" is the kernelcache prelink slide; "early_security_init"
+# is the address of that symbol in the original kernelcache; "roots" is the
+# boot-critical kext set selected with the ABI audit tool.
+["kernel"."prelink"]
+"tool" = "kits/XnuPrelink/emit_prelink.py"
+"kernel" = "build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837.unstripped"
+"kernelcache_sha256" = "e6fa75598f47b5a9460a60913e2ac8e4cd6cd60eb475bb31da65b68ffbcfdad5"
+"slide" = "TODO"
+"early_security_init" = "TODO"
+"roots" = []
+
+["payload"]
+"text_fixups" = []
+"trust_cache_sha256" = ["df0f60fd05b7c312ad0fddb5c85d8adf97b487e8500518337bc4cbde3ca73ea7", "501fa23c4620e68e48b91bd2ba8d74251d4fbe37147290650cf717bbef619616"]
+
+["payload"."adt"]
+# OS root volume UUID: APFS volume superblock (APSB) of 096-04088-077.dmg, read
+# with scripts/unixnu/udif.py (container c155fa03-68f4-42b0-8117-1915b6aa8e4c).
+"root_match_volume_uuid" = "95b5ac16-83b3-4a89-8368-6f44a0bd86d2"
+
+["payload"."runtime"]
+# First-install Data seed. Fields follow docs/reference/configuration.md
+# [payload.runtime] and docs/porting/macos.md: the iOS seed script is
+# scripts/make-data-seed.py; the userdata partition is ~100.6 GiB, so data_gib
+# stays at 100 or less. The GPU addon is deferred for the first boot.
+"target" = "ios16"
+"build" = "20F66"
+"data_gib" = 100
+"skip_setup" = false
+"data_seed_tool" = "scripts/make-data-seed.py"
+"gpu_addon" = false
+
+["adt"]
+
+["adt"."root"]
+
+["adt"."root"."string"]
+"model" = "iPhone10,3"
+"target-type" = "D22"
+"compatible" = "D22AP"
+
+["adt"."chosen"]
+
+["adt"."chosen"."string"]
+"osenvironment" = "main"
+"crypto-hash-method" = "sha2-384"
+
+["adt"."product"]
+
+["adt"."product"."string"]
+"product-name" = "iPhone X"
+"product-description" = "iPhone X"
+"artwork-device-idiom" = "phone"
+"compatible-device-fallback" = "iPhone10,3"
+
+["adt"."product"."u32"]
+"artwork-device-subtype" = 2436
+"artwork-scale-factor" = 3
+
+# The 20-byte product-id is not required: the MobileGestalt identity uses
+# model/target-type/product-name/artwork-device-idiom only.
+
+["adt"."defaults"]
+
+["adt"."defaults"."u32"]
+"kern.maxvnodes" = 66560
+
+[userdata]
+# LBA geometry comes from the device GPT, recorded in board.toml [userdata]
+# (first_lba 4133800, last_lba 30513146, lba_bytes 4096).
+windows = [{ name = "OS", component = "OS" }, { name = "SystemOS", component = "Cryptex1,SystemOS", optional = true }]
+
+[root]
+# OS root volume UUID: APFS volume superblock (APSB) of 096-04088-077.dmg, read
+# with scripts/unixnu/udif.py (container c155fa03-68f4-42b0-8117-1915b6aa8e4c).
+os_volume_uuid = "95b5ac16-83b3-4a89-8368-6f44a0bd86d2"

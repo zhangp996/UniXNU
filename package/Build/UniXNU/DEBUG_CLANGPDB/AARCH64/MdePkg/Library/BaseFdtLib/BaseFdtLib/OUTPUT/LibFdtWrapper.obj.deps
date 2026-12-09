@@ -1,0 +1,6 @@
+/opt/UniXNU/package/Build/UniXNU/DEBUG_CLANGPDB/AARCH64/MdePkg/Library/BaseFdtLib/BaseFdtLib/OUTPUT/LibFdtWrapper.obj:   /opt/UniXNU/package/Mu_Basecore/MdePkg/Library/BaseFdtLib/LibFdtWrapper.c \
+  /opt/UniXNU/package/Build/UniXNU/DEBUG_CLANGPDB/AARCH64/MdePkg/Library/BaseFdtLib/BaseFdtLib/DEBUG/AutoGen.h \
+  /opt/UniXNU/package/Mu_Basecore/MdePkg/Include/Base.h \
+  /opt/UniXNU/package/Mu_Basecore/MdePkg/Include/AArch64/ProcessorBind.h
+
+# Updated 

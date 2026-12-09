@@ -1,0 +1,17 @@
+/opt/UniXNU/package/Mu_Basecore/MdePkg/Library/BaseLib/BaseLib.inf
+/opt/UniXNU/package/Build/UniXNU/DEBUG_CLANGPDB/AARCH64/UniXNUPkg/Driver/UniXNUDxe/UniXNUDxe/DEBUG/AutoGen.h
+/opt/UniXNU/package/Mu_Basecore/MdePkg/Library/UefiRuntimeServicesTableLib/UefiRuntimeServicesTableLib.inf
+/opt/UniXNU/package/Mu_Basecore/MdePkg/Library/UefiDevicePathLib/UefiDevicePathLib.inf
+/opt/UniXNU/package/Mu_Basecore/MdePkg/Library/UefiMemoryAllocationLib/UefiMemoryAllocationLib.inf
+/opt/UniXNU/package/UniXNUPkg/Driver/UniXNUDxe/UniXNUDxe.c
+/opt/UniXNU/package/Mu_Basecore/MdePkg/Library/UefiLib/UefiLib.inf
+/opt/UniXNU/package/Mu_Basecore/MdePkg/Library/BaseDebugPrintErrorLevelLib/BaseDebugPrintErrorLevelLib.inf
+/opt/UniXNU/package/Mu_Basecore/MdePkg/Library/UefiBootServicesTableLib/UefiBootServicesTableLib.inf
+/opt/UniXNU/package/Mu_Basecore/MdePkg/Library/StackCheckLibNull/StackCheckLibNull.inf
+/opt/UniXNU/package/UniXNUPkg/Driver/UniXNUDxe/UniXNUDxe.inf
+/opt/UniXNU/package/Mu_Basecore/MdePkg/Library/BasePrintLib/BasePrintLib.inf
+/opt/UniXNU/package/Mu_Basecore/MdePkg/Library/BasePcdLibNull/BasePcdLibNull.inf
+/opt/UniXNU/package/Mu_Basecore/MdePkg/Library/UefiDriverEntryPoint/UefiDriverEntryPoint.inf
+/opt/UniXNU/package/Mu_Basecore/MdePkg/Library/CompilerIntrinsicsLib/CompilerIntrinsicsLib.inf
+/opt/UniXNU/package/Mu_Basecore/MdePkg/Library/UefiDebugLibStdErr/UefiDebugLibStdErr.inf
+/opt/UniXNU/package/Mu_Basecore/MdePkg/Library/BaseMemoryLib/BaseMemoryLib.inf

@@ -1,0 +1,9 @@
+-I/opt/UniXNU/package/Mu_Basecore/MdePkg/Library/BaseLib/AArch64
+-I/opt/UniXNU/package/Mu_Basecore/MdePkg/Library/BaseLib
+-I/opt/UniXNU/package/Build/UniXNU/DEBUG_CLANGPDB/AARCH64/MdePkg/Library/BaseLib/BaseLib/DEBUG
+-I/opt/UniXNU/package/Mu_Basecore/MdePkg
+-I/opt/UniXNU/package/Mu_Basecore/MdePkg/Include
+-I/opt/UniXNU/package/Mu_Basecore/MdePkg/Test/UnitTest/Include
+-I/opt/UniXNU/package/Mu_Basecore/MdePkg/Test/Mock/Include
+-I/opt/UniXNU/package/Mu_Basecore/MdePkg/Library/MipiSysTLib/mipisyst/library/include
+-I/opt/UniXNU/package/Mu_Basecore/MdePkg/Include/AArch64

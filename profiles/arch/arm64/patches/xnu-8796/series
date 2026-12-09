@@ -1,0 +1,73 @@
+# XNU 8796 (iOS 16.5 / Darwin 22.5) kernel patch series.
+#
+# Derived from profiles/arch/arm64/patches/xnu/series, the xnu-10063 series used by
+# ipados-17.7.11-21H461.  The 10063 series is left untouched; this one is selected by
+# profiles/os/ios-16.5-20F66/profile.toml through [kernel] patch_series.
+#
+# Measured against a pristine xnu-8796.121.2 (c54f35ca): 44 patches apply unchanged,
+# 6 stay in the series as 8796 rebases in rebase/, 3 are dropped and 3 deferred.
+# Every decision is recorded in profiles/os/ios-16.5-20F66/PATCH-TRIAGE.md.
+
+extra/toolchain-clang-trivial-auto-var-init.patch
+extra/clang24-compat.patch
+rebase/apple-only-cpu-tunables.patch
+../../../../../patches/xnu/architectural-timer-entry.patch
+../../../../../patches/xnu/armvirt-platform-personality.patch
+../../../../../patches/xnu/cxx-flag-dependencies.patch
+../../../../../patches/xnu/disabled-deferred-reclaim.patch
+rebase/external-archive-dependencies.patch
+../../../../../patches/xnu/kernel-sdk-root.patch
+../../../../../patches/xnu/local-availability.patch
+../../../../../patches/xnu/mockfs-intermediate-lookup.patch
+../../../../../patches/xnu/mockfs-memory-device-width.patch
+../../../../../patches/xnu/mockfs-statfs.patch
+../../../../../patches/xnu/mockfs-test-file.patch
+../../../../../patches/xnu/mockfs-typed-allocation.patch
+../../../../../patches/xnu/native-4k-bootstrap-capacity.patch
+../../../../../patches/xnu/native-4k-signature-hash-cache.patch
+../../../../../patches/xnu/native-4k-user-abi.patch
+rebase/native-aes-personality.patch
+../../../../../patches/xnu/native-arm-pan.patch
+../../../../../patches/xnu/native-dt-panic-region.patch
+../../../../../patches/xnu/native-lookup-trace.patch
+../../../../../patches/xnu/native-priv-work-interval.patch
+../../../../../patches/xnu/native-quiet-managed-page-report.patch
+../../../../../patches/xnu/native-text-fixup.patch
+../../../../../patches/xnu/native-trust-cache-runtime.patch
+../../../../../patches/xnu/native-union-getattrlistbulk.patch
+../../../../../patches/xnu/native-union-lower-directory.patch
+../../../../../patches/xnu/native-work-interval-soft-fail.patch
+../../../../../patches/xnu/native-work-interval-trace.patch
+../../../../../patches/xnu/native-work-interval-instance.patch
+../../../../../patches/xnu/non-apple-cache-monitor.patch
+../../../../../patches/xnu/non-apple-iommu-bootstrap.patch
+../../../../../patches/xnu/non-apple-pmap-field.patch
+../../../../../patches/xnu/null-root-media.patch
+../../../../../patches/xnu/offline-component-load-probes.patch
+../../../../../patches/xnu/offline-legacy-start.patch
+../../../../../patches/xnu/offline-native-gpu-broker.patch
+../../../../../patches/xnu/offline-owner-boot-manifest.patch
+../../../../../patches/xnu/offline-owner-cache-carrier.patch
+../../../../../patches/xnu/offline-owner-root-binding-audit.patch
+../../../../../patches/xnu/offline-owner-root-crypto-probe.patch
+rebase/offline-owner-systemos-mount.patch
+../../../../../patches/xnu/offline-owner-z-air-init.patch
+../../../../../patches/xnu/offline-pgz-alignment-probe.patch
+../../../../../patches/xnu/source-corecrypto14-bootstrap.patch
+rebase/source-machine-layer.patch
+../../../../../patches/xnu/source-pthread-bootstrap.patch
+../../../../../patches/xnu/zzw-native-adreno-sandbox-grant.patch
+../../../../../patches/xnu/zzwb-native-sandbox-grant-set-properties.patch
+rebase/zzx-pmap-sync-64bit-pa.patch
+../../../../../patches/xnu/zzyc-owner-skip-launch-constraints.patch
+
+# Dropped - the feature does not exist in xnu-8796.121.2:
+#   pgz-aligned-validation: post-8796 zone_id_require_aligned; the function is absent from 8796
+#   published-freezer-condition: post-8796 FREEZE_ENABLED_DEFAULT; absent from 8796
+#   public-entitlements-header: the CoreEntitlements include switch is 10063-only; absent from 8796
+
+# Deferred - optional post-bring-up features that need a kernel_exec.c rebase:
+#   zzy-native-gpu-addon-mount: optional GPU addon union views; kernel_exec.c is 10063-shaped
+#   zzy-staged-system-apps: optional staged system apps; depends on the GPU addon patch
+#   zzyb-native-cryptex-os-view: optional cryptex OS view; kernel_exec.c is 10063-shaped
+extra/tag-omitted-kpc.patch

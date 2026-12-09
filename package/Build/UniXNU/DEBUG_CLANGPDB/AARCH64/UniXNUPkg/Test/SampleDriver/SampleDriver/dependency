@@ -1,0 +1,7 @@
+
+
+-include /opt/UniXNU/package/Build/UniXNU/DEBUG_CLANGPDB/AARCH64/UniXNUPkg/Test/SampleDriver/SampleDriver/OUTPUT/SampleDriver.obj.deps
+
+-include /opt/UniXNU/package/Build/UniXNU/DEBUG_CLANGPDB/AARCH64/UniXNUPkg/Test/SampleDriver/SampleDriver/OUTPUT/AutoGen.obj.deps
+
+               

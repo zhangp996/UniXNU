@@ -1,0 +1,10 @@
+/opt/UniXNU/package/Build/UniXNU/DEBUG_CLANGPDB/AARCH64/MdePkg/Library/BaseMemoryLib/BaseMemoryLib/OUTPUT/ScanMem8Wrapper.obj:   /opt/UniXNU/package/Mu_Basecore/MdePkg/Library/BaseMemoryLib/ScanMem8Wrapper.c \
+  /opt/UniXNU/package/Build/UniXNU/DEBUG_CLANGPDB/AARCH64/MdePkg/Library/BaseMemoryLib/BaseMemoryLib/DEBUG/AutoGen.h \
+  /opt/UniXNU/package/Mu_Basecore/MdePkg/Include/Base.h \
+  /opt/UniXNU/package/Mu_Basecore/MdePkg/Include/AArch64/ProcessorBind.h \
+  /opt/UniXNU/package/Mu_Basecore/MdePkg/Library/BaseMemoryLib/MemLibInternals.h \
+  /opt/UniXNU/package/Mu_Basecore/MdePkg/Include/Library/BaseMemoryLib.h \
+  /opt/UniXNU/package/Mu_Basecore/MdePkg/Include/Library/BaseLib.h \
+  /opt/UniXNU/package/Mu_Basecore/MdePkg/Include/Library/DebugLib.h
+
+# Updated 

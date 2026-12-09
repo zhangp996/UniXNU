@@ -1,0 +1,45 @@
+/opt/UniXNU/package/Build/UniXNU/DEBUG_CLANGPDB/AARCH64/UniXNUPkg/Driver/UniXNUDxe/UniXNUDxe/OUTPUT/AutoGen.obj:   /opt/UniXNU/package/Build/UniXNU/DEBUG_CLANGPDB/AARCH64/UniXNUPkg/Driver/UniXNUDxe/UniXNUDxe/DEBUG/AutoGen.c \
+  /opt/UniXNU/package/Build/UniXNU/DEBUG_CLANGPDB/AARCH64/UniXNUPkg/Driver/UniXNUDxe/UniXNUDxe/DEBUG/AutoGen.h \
+  /opt/UniXNU/package/Mu_Basecore/MdePkg/Include/PiDxe.h \
+  /opt/UniXNU/package/Mu_Basecore/MdePkg/Include/Uefi/UefiBaseType.h \
+  /opt/UniXNU/package/Mu_Basecore/MdePkg/Include/Base.h \
+  /opt/UniXNU/package/Mu_Basecore/MdePkg/Include/AArch64/ProcessorBind.h \
+  /opt/UniXNU/package/Mu_Basecore/MdePkg/Include/Uefi/UefiSpec.h \
+  /opt/UniXNU/package/Mu_Basecore/MdePkg/Include/Uefi/UefiMultiPhase.h \
+  /opt/UniXNU/package/Mu_Basecore/MdePkg/Include/Guid/WinCertificate.h \
+  /opt/UniXNU/package/Mu_Basecore/MdePkg/Include/Protocol/DevicePath.h \
+  /opt/UniXNU/package/Mu_Basecore/MdePkg/Include/Guid/PcAnsi.h \
+  /opt/UniXNU/package/Mu_Basecore/MdePkg/Include/IndustryStandard/Bluetooth.h \
+  /opt/UniXNU/package/Mu_Basecore/MdePkg/Include/IndustryStandard/Acpi60.h \
+  /opt/UniXNU/package/Mu_Basecore/MdePkg/Include/IndustryStandard/Acpi51.h \
+  /opt/UniXNU/package/Mu_Basecore/MdePkg/Include/IndustryStandard/Acpi50.h \
+  /opt/UniXNU/package/Mu_Basecore/MdePkg/Include/IndustryStandard/Acpi40.h \
+  /opt/UniXNU/package/Mu_Basecore/MdePkg/Include/IndustryStandard/Acpi30.h \
+  /opt/UniXNU/package/Mu_Basecore/MdePkg/Include/IndustryStandard/Acpi20.h \
+  /opt/UniXNU/package/Mu_Basecore/MdePkg/Include/IndustryStandard/Acpi10.h \
+  /opt/UniXNU/package/Mu_Basecore/MdePkg/Include/IndustryStandard/AcpiAml.h \
+  /opt/UniXNU/package/Mu_Basecore/MdePkg/Include/Protocol/SimpleTextIn.h \
+  /opt/UniXNU/package/Mu_Basecore/MdePkg/Include/Protocol/SimpleTextInEx.h \
+  /opt/UniXNU/package/Mu_Basecore/MdePkg/Include/Protocol/SimpleTextOut.h \
+  /opt/UniXNU/package/Mu_Basecore/MdePkg/Include/Uefi/UefiPxe.h \
+  /opt/UniXNU/package/Mu_Basecore/MdePkg/Include/Uefi/UefiGpt.h \
+  /opt/UniXNU/package/Mu_Basecore/MdePkg/Include/Uefi/UefiInternalFormRepresentation.h \
+  /opt/UniXNU/package/Mu_Basecore/MdePkg/Include/Guid/HiiFormMapMethodGuid.h \
+  /opt/UniXNU/package/Mu_Basecore/MdePkg/Include/Pi/PiDxeCis.h \
+  /opt/UniXNU/package/Mu_Basecore/MdePkg/Include/Pi/PiMultiPhase.h \
+  /opt/UniXNU/package/Mu_Basecore/MdePkg/Include/Pi/PiFirmwareVolume.h \
+  /opt/UniXNU/package/Mu_Basecore/MdePkg/Include/Pi/PiFirmwareFile.h \
+  /opt/UniXNU/package/Mu_Basecore/MdePkg/Include/Pi/PiBootMode.h \
+  /opt/UniXNU/package/Mu_Basecore/MdePkg/Include/Pi/PiHob.h \
+  /opt/UniXNU/package/Mu_Basecore/MdePkg/Include/Pi/PiDependency.h \
+  /opt/UniXNU/package/Mu_Basecore/MdePkg/Include/Pi/PiStatusCode.h \
+  /opt/UniXNU/package/Mu_Basecore/MdePkg/Include/Protocol/DebugSupport.h \
+  /opt/UniXNU/package/Mu_Basecore/MdePkg/Include/IndustryStandard/PeImage.h \
+  /opt/UniXNU/package/Mu_Basecore/MdePkg/Include/Pi/PiS3BootScript.h \
+  /opt/UniXNU/package/Mu_Basecore/MdePkg/Include/Library/PcdLib.h \
+  /opt/UniXNU/package/Mu_Basecore/MdePkg/Include/Library/BaseLib.h \
+  /opt/UniXNU/package/Mu_Basecore/MdePkg/Include/Library/DebugLib.h \
+  /opt/UniXNU/package/Mu_Basecore/MdePkg/Include/Library/UefiBootServicesTableLib.h \
+  /opt/UniXNU/package/Mu_Basecore/MdePkg/Include/Library/UefiDriverEntryPoint.h
+
+# Updated 

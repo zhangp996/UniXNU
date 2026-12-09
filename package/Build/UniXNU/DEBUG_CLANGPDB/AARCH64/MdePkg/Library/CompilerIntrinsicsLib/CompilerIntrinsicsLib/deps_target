@@ -1,0 +1,8 @@
+/opt/UniXNU/package/Build/UniXNU/DEBUG_CLANGPDB/AARCH64/MdePkg/Library/CompilerIntrinsicsLib/CompilerIntrinsicsLib/DEBUG/AutoGen.h:
+/opt/UniXNU/package/Mu_Basecore/MdePkg/Include/AArch64/AsmMacroLib.h:
+/opt/UniXNU/package/Mu_Basecore/MdePkg/Include/AArch64/ProcessorBind.h:
+/opt/UniXNU/package/Mu_Basecore/MdePkg/Include/Base.h:
+/opt/UniXNU/package/Mu_Basecore/MdePkg/Library/CompilerIntrinsicsLib/AArch64/Atomics.S:
+/opt/UniXNU/package/Mu_Basecore/MdePkg/Library/CompilerIntrinsicsLib/AArch64/ashlti3.S:
+/opt/UniXNU/package/Mu_Basecore/MdePkg/Library/CompilerIntrinsicsLib/memcpy.c:
+/opt/UniXNU/package/Mu_Basecore/MdePkg/Library/CompilerIntrinsicsLib/memset.c:
