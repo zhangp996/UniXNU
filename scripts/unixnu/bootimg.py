@@ -37,8 +37,12 @@ def compile_shim(uefi, base, size, requires_header, scratch):
     offset = next((int(line.split()[0], 16) for line in symbols.splitlines() if line.endswith(' _Payload')), None)
     if offset != len(shim):
         raise Error('a literal pool or padding separates the _Payload label from the appended firmware volume')
-    if requires_header and (shim[56:60] != b'ARM\x64' or struct.unpack_from('<QQ', shim, 8) != (base, len(shim) + size)):
-        raise Error('the ARM64 image header does not describe the shim plus the firmware volume')
+    if requires_header:
+        fields = struct.unpack_from('<QQ', shim, 8)
+        # This board's BootShim.S writes FD_SIZE as the image size and the ABL
+        # accepts it (the hardware-validated images use this form); accept both.
+        if shim[56:60] != b'ARM\x64' or fields[0] != base or fields[1] not in (size, len(shim) + size):
+            raise Error('the ARM64 image header does not describe the shim plus the firmware volume')
     return shim
 
 
@@ -110,8 +114,16 @@ def build(ctx, uefi, fd, dtb, ramdisk=None, output=None):
         compression = str(image.get('kernel_compression', 'gzip')).lower()
         if compression not in ('gzip', 'none'):
             raise Error(f'unsupported kernel_compression: {compression}')
-        kernel = (gzip.compress(combined, mtime=0) if compression == 'gzip' else combined) + tree
-        kernel_path = scratch / (('Image.gz-dtb' if compression == 'gzip' else 'Image-dtb'))
+        # [bootimg.image] dtb_in_header: some ABLs only boot a header v2 image
+        # whose device tree sits in the dtb field; they ignore the appended
+        # Image-dtb form.  Keep the default appended layout unchanged.
+        dtb_in_header = bool(image.get('dtb_in_header'))
+        kernel = gzip.compress(combined, mtime=0) if compression == 'gzip' else combined
+        if not dtb_in_header:
+            kernel = kernel + tree
+        kernel_path = scratch / (('Image.gz-dtb' if compression == 'gzip' else 'Image-dtb')
+                                  if not dtb_in_header else
+                                  ('Image.gz' if compression == 'gzip' else 'Image'))
         kernel_path.write_bytes(kernel)
         if ramdisk:
             ramdisk_path = Path(ramdisk)
@@ -136,11 +148,17 @@ def build(ctx, uefi, fd, dtb, ramdisk=None, output=None):
         for key in MKBOOTIMG_FLAGS:
             if key in image:
                 command += [f'--{key}', str(image[key])]
+        if dtb_in_header:
+            dtb_path = scratch / 'dtb'
+            dtb_path.write_bytes(tree)
+            command += ['--dtb', str(dtb_path)]
+            if 'dtb_offset' in image:
+                command += ['--dtb_offset', str(image['dtb_offset'])]
         run(command, capture=True)
         limit = ctx.board.get('bootimg', {}).get('max_image_bytes')
         if limit is not None and (not isinstance(limit, int) or limit <= 0 or candidate.stat().st_size > limit):
             raise Error(f'boot image is {candidate.stat().st_size} bytes, exceeding the qualified limit {limit}')
-        report = verify(candidate, combined, tree, ramdisk_path, image, compression)
+        report = verify(candidate, combined, tree, ramdisk_path, image, compression, dtb_in_header)
         report.update(ramdisk_encoding=encoding, ramdisk_decoded_bytes=decoded_size)
         # Publish only the fully verified image; a failed repack leaves the previous image intact.
         with tempfile.NamedTemporaryFile(prefix='.boot-', dir=out.parent, delete=False) as handle:
@@ -158,7 +176,7 @@ def build(ctx, uefi, fd, dtb, ramdisk=None, output=None):
     return out
 
 
-def verify(path, combined, tree, ramdisk_path, image, compression='gzip'):
+def verify(path, combined, tree, ramdisk_path, image, compression='gzip', dtb_in_header=False):
     """Unpack the image and compare every part with its input."""
     data = Path(path).read_bytes()
     if data[:8] != b'ANDROID!':
@@ -189,12 +207,37 @@ def verify(path, combined, tree, ramdisk_path, image, compression='gzip'):
         start = page
         ramdisk_start = page * (1 + -(-kernel_size // page))
     kernel = data[start:start + kernel_size]
+    dtb_size = dtb_addr = None
+    if version >= 2:
+        dtb_size = struct.unpack_from('<I', data, 0x670)[0]
+        dtb_addr = struct.unpack_from('<Q', data, 0x674)[0]
     if compression == 'gzip':
         unpacker = zlib.decompressobj(16 + zlib.MAX_WBITS)
-        if unpacker.decompress(kernel) != combined or not unpacker.eof or unpacker.unused_data != tree:
+        if unpacker.decompress(kernel) != combined or not unpacker.eof:
+            raise Error('gzip and firmware do not round-trip')
+        if dtb_in_header:
+            if unpacker.unused_data:
+                raise Error('gzip stream carries unexpected trailing data')
+        elif unpacker.unused_data != tree:
             raise Error('gzip, firmware and appended device tree do not round-trip')
-    elif kernel != combined + tree:
-        raise Error('firmware and appended device tree do not round-trip')
+    else:
+        if dtb_in_header:
+            if kernel != combined:
+                raise Error('kernel field is not exactly shim + firmware')
+        elif kernel != combined + tree:
+            raise Error('firmware and appended device tree do not round-trip')
+    if dtb_in_header:
+        if dtb_size is None or dtb_size == 0:
+            raise Error('dtb field is empty')
+        expected_addr = image['base'] + image.get('dtb_offset', 0x1f00000)
+        if dtb_addr != expected_addr:
+            raise Error('dtb load address does not match dtb_offset')
+        dtb_start = page * (1 + -(-kernel_size // page) + -(-ramdisk_size // page))
+        dtb_bytes = data[dtb_start:dtb_start + dtb_size]
+        if dtb_bytes != tree:
+            raise Error('dtb field does not match the device tree')
+        if dtb_bytes[:4] != b'\xd0\x0d\xfe\xed':
+            raise Error('dtb field is not a valid FDT')
     if data[ramdisk_start:ramdisk_start + ramdisk_size] != Path(ramdisk_path).read_bytes():
         raise Error('ramdisk bytes differ')
     return {'kernel_sha256': hashlib.sha256(kernel).hexdigest(), 'ramdisk_bytes': ramdisk_size,
