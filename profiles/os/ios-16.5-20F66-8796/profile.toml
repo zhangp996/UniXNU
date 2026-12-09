@@ -1,4 +1,11 @@
-# iOS 16.5 (20F66) on the OnePlus 8 Pro (IN2020 / SM8250) - xnu-8796 source variant.
+# iOS 16.5 (20F66) on the OnePlus 8 Pro (IN2020 / SM8250) - EXPERIMENTAL, NON-PRODUCTION.
+#
+# Kept only as the record of the 10063 -> 8796 source transition: the main
+# profile profiles/os/ios-16.5-20F66 now builds from the same xnu-8796.121.2
+# source, the same profiles/arch/arm64/patches/xnu-8796/series and the same
+# kernelcache pin. Its [kernel.prelink] slide/roots stay TODO on purpose.
+# Do not select this directory for CI or production builds: use ios-16.5-20F66.
+# board.toml [os_overrides."ios-16.5-20F66-8796"] carries the same warning.
 
 # The shipped kernelcache.release.iphone10b is Darwin 22.5.0,
 # root:xnu-8796.122.4~1/RELEASE_ARM64_T8015.
@@ -40,10 +47,11 @@
 # xnu-8796 needs its own arm64 series; the 10063 series is left to the other profile.
 "patch_series" = ["arch:patches/xnu-8796/series", "soc:patches/xnu/series", "os:patches/xnu/series", "device:patches/xnu/series"]
 
-# TODO: "kernel" is the path of the built mach...unstripped.noctf once the XNU
-# build has run; "slide" is the kernelcache prelink slide; "early_security_init"
-# is the address of that symbol in the original kernelcache; "roots" is the
-# boot-critical kext set selected with the ABI audit tool.
+# TODO on purpose (experimental profile, see the header): "kernel" is the path of
+# the built mach...unstripped.once the XNU build has run; "slide" is the
+# kernelcache prelink slide; "early_security_init" is the address of that symbol
+# in the original kernelcache; "roots" is the boot-critical kext set selected with
+# the ABI audit tool. The authoritative values live in the ios-16.5-20F66 profile.
 ["kernel"."prelink"]
 "tool" = "kits/XnuPrelink/emit_prelink.py"
 "kernel" = "build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837.unstripped"
