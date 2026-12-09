@@ -185,6 +185,12 @@ def build(ctx, uefi, fd, dtb, ramdisk=None, output=None):
     report.update(image_sha256=sha256_file(out), image_bytes=out.stat().st_size, fd_sha256=sha256_file(fd),
                   dtb_sha256=hashlib.sha256(tree).hexdigest(), shim_bytes=len(shim), hardware_tested=False,
                   compatibility=compatibility, selected_fd_sha256=hashlib.sha256(firmware).hexdigest())
+    # The payload volume size is a [payload] setting; recording it next to the
+    # ramdisk/dtb addresses lets boot.json alone show whether the packed ramdisk
+    # was meant to fit the header window.
+    size_mib = ctx.board.get('payload', {}).get('size_mib')
+    if size_mib:
+        report['size_mib'] = int(size_mib)
     (out.parent / 'boot.json').write_text(json.dumps(report, indent=2) + '\n')
     log(f'bootimg: {out} ({out.stat().st_size} bytes)')
     return out
@@ -225,6 +231,17 @@ def verify(path, combined, tree, ramdisk_path, image, compression='gzip', dtb_in
     if version >= 2:
         dtb_size = struct.unpack_from('<I', data, 0x670)[0]
         dtb_addr = struct.unpack_from('<Q', data, 0x674)[0]
+    # Both ranges are header load addresses. An ABL that honours them (the stock
+    # vendor_boot layout keeps only 15 MiB between ramdisk@0x01000000 and
+    # dtb@0x01f00000) overwrites the device tree when the ramdisk is larger, so a
+    # payload above that window must set [bootimg.image] ramdisk_offset
+    # (mkbootimg --ramdisk_offset, the vendor_boot --ramdisk-addr equivalent).
+    if dtb_in_header and ramdisk_size and dtb_size and ramdisk_address:
+        ramdisk_end = ramdisk_address + ramdisk_size
+        dtb_end = dtb_addr + dtb_size
+        if ramdisk_address < dtb_end and dtb_addr < ramdisk_end:
+            raise Error(f'ramdisk load range {ramdisk_address:#x}..{ramdisk_end:#x} overlaps the device tree '
+                        f'{dtb_addr:#x}..{dtb_end:#x}; relocate the ramdisk in [bootimg.image] ramdisk_offset')
     if compression == 'gzip':
         unpacker = zlib.decompressobj(16 + zlib.MAX_WBITS)
         if unpacker.decompress(kernel) != combined or not unpacker.eof:
@@ -255,4 +272,6 @@ def verify(path, combined, tree, ramdisk_path, image, compression='gzip', dtb_in
     if data[ramdisk_start:ramdisk_start + ramdisk_size] != Path(ramdisk_path).read_bytes():
         raise Error('ramdisk bytes differ')
     return {'kernel_sha256': hashlib.sha256(kernel).hexdigest(), 'ramdisk_bytes': ramdisk_size,
-            'header_version': version, 'kernel_address': hex(kernel_address), 'tags_address': hex(tags)}
+            'header_version': version, 'kernel_address': hex(kernel_address), 'tags_address': hex(tags),
+            'ramdisk_address': hex(ramdisk_address) if ramdisk_size else None,
+            'dtb_address': hex(dtb_addr) if dtb_in_header else None, 'dtb_bytes': dtb_size}
