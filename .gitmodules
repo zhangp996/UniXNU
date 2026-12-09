@@ -58,3 +58,6 @@
 [submodule "drivers/QcomBaseband"]
 	path = drivers/QcomBaseband
 	url = https://github.com/UniXNU/QcomBaseband.git
+[submodule "package/Mu_Basecore"]
+	path = package/Mu_Basecore
+	url = https://github.com/microsoft/mu_basecore.git
