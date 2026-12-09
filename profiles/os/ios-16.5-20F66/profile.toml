@@ -43,7 +43,7 @@
 # boot-critical kext set selected with the ABI audit tool.
 ["kernel"."prelink"]
 "tool" = "kits/XnuPrelink/emit_prelink.py"
-"kernel" = "TODO"
+"kernel" = "build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837.unstripped"
 "kernelcache_sha256" = "e6fa75598f47b5a9460a60913e2ac8e4cd6cd60eb475bb31da65b68ffbcfdad5"
 "slide" = "TODO"
 "early_security_init" = "TODO"
