@@ -1,0 +1,113 @@
+name: data-seed
+
+# Build the first-install Data seed for the OnePlus 8 Pro (IN2020) on a macOS
+# runner.  The container grow step needs macOS `diskutil`; the IPSW disk images
+# are read with hdiutil on the same runner, so one macOS job does both.
+#
+# Preconditions (see the device repository `os-profiles/ios-16.5-20F66/`):
+#   - `[userdata] first_lba/last_lba/lba_bytes` (from the device GPT), either
+#     already committed or passed as inputs below;
+#   - a built kernel.macho: `--init-data` binds the new Data volume UUID and
+#     refuses to run without a kernel build;
+#   - the repository variable UNIXNU_CHIP_ID (or the secret of the same name).
+#
+# Nothing here is committed to Git: the seed is a workflow artifact.
+
+on:
+  workflow_dispatch:
+    inputs:
+      ipsw_url:
+        description: "IPSW URL (iPhone10,3 16.5 20F66)"
+        required: true
+      gib:
+        description: "Data container size in GiB"
+        required: false
+        default: "8"
+      first_lba:
+        description: "userdata first LBA from the device GPT (optional if committed)"
+        required: false
+      last_lba:
+        description: "userdata last LBA from the device GPT (optional if committed)"
+        required: false
+      lba_bytes:
+        description: "userdata logical block size"
+        required: false
+        default: "4096"
+
+jobs:
+  seed:
+    runs-on: macos-14
+    timeout-minutes: 180
+    steps:
+      - name: Checkout UniXNU
+        uses: actions/checkout@v4
+        with:
+          path: UniXNU
+
+      - name: Checkout the device repository
+        uses: actions/checkout@v4
+        with:
+          repository: zhangp996/UniXNU-instantnoodlep
+          path: UniXNU-instantnoodlep
+
+      - name: Cache the IPSW
+        id: cache-ipsw
+        uses: actions/cache@v4
+        with:
+          path: ipsw
+          key: ipsw-${{ hashFiles('UniXNU/profiles/os/ios-16.5-20F66/profile.toml') }}
+
+      - name: Download the IPSW
+        if: steps.cache-ipsw.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ipsw
+          curl -fL --retry 4 --retry-delay 5 -o ipsw/restore.ipsw "${{ inputs.ipsw_url }}"
+
+      - name: Set the userdata geometry when given as inputs
+        if: inputs.first_lba != '' && inputs.last_lba != ''
+        run: |
+          python3 - <<'PY'
+          import os, re
+          p = "UniXNU-instantnoodlep/os-profiles/ios-16.5-20F66/profile.toml"
+          text = open(p).read()
+          block = (
+              "[userdata]\n"
+              f"first_lba = {os.environ['FIRST_LBA']}\n"
+              f"last_lba = {os.environ['LAST_LBA']}\n"
+              f"lba_bytes = {os.environ['LBA_BYTES']}\n"
+              'windows = [{ name = "OS", component = "OS" }, '
+              '{ name = "SystemOS", component = "Cryptex1,SystemOS", optional = true }]\n'
+          )
+          text = re.sub(r"\[userdata\][^\[]*", block + "\n", text, count=1)
+          open(p, "w").write(text)
+          PY
+        env:
+          FIRST_LBA: ${{ inputs.first_lba }}
+          LAST_LBA: ${{ inputs.last_lba }}
+          LBA_BYTES: ${{ inputs.lba_bytes }}
+
+      - name: Build the Data seed
+        run: |
+          cd UniXNU
+          ./unixnu runtime -D ../UniXNU-instantnoodlep --os ios-16.5-20F66 \
+            --ipsw ../ipsw/restore.ipsw \
+            --unique-chip-id "${UNIXNU_CHIP_ID}" \
+            --init-data
+        env:
+          UNIXNU_CHIP_ID: ${{ vars.UNIXNU_CHIP_ID || secrets.UNIXNU_CHIP_ID }}
+
+      - name: Grow the Data container
+        run: |
+          cd UniXNU
+          SEED=$(find out -name data.dbr -type f | head -1)
+          test -n "$SEED"
+          python3 scripts/seed-data-grow.py --gib "${{ inputs.gib }}" "$SEED" "${SEED%.dbr}-grown.dbr"
+
+      - name: Upload the grown seed
+        uses: actions/upload-artifact@v4
+        with:
+          name: data-${{ inputs.gib }}gib-${{ vars.UNIXNU_CHIP_ID || secrets.UNIXNU_CHIP_ID }}
+          path: |
+            UniXNU/out/**/data.dbr
+            UniXNU/out/**/data-grown.dbr
+          if-no-files-found: error
