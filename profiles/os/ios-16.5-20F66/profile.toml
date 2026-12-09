@@ -24,7 +24,7 @@
 "patch_series" = ["arch:patches/xnu-8796/series", "soc:patches/xnu/series", "os:patches/xnu/series", "device:patches/xnu/series"]
 
 ["ipsw"]
-"url" = "/mnt/c/Users/132/Downloads/iPhone10,3,iPhone10,6_16.5_20F66_Restore.ipsw"
+"url" = "https://updates.cdn-apple.com/2023SpringFCS/fullrestores/032-85130/6AB0D10A-8AF9-4F6C-8CF5-A1B315CABE88/iPhone10,3,iPhone10,6_16.5_20F66_Restore.ipsw"
 "product" = "iPhone10,3"
 "version" = "16.5"
 "build" = "20F66"
@@ -73,7 +73,6 @@
 
 ["payload"."runtime"]
 # First-install Data seed. Fields follow docs/reference/configuration.md
-# First-install Data seed. Fields follow docs/reference/configuration.md
 # [payload.runtime]: the delivered seed is 8 GiB (the userdata partition is
 # ~100.6 GiB, so it fits with room for the installation). The runtime stage binds
 # CONFIG_XNU_OWNER_DATA_VOLUME_UUID from the seed before the kernel build.
@@ -87,6 +86,9 @@
 "tool" = "scripts/build-boot-runtime.py"
 # IPSW modules for the owner trust bundle (bundle-ipsw-trust.py).
 "trust_components" = ["StaticTrustCache", "Cryptex1,SystemTrustCache"]
+# gpu_addon = false: the first boot proves the kernel and Data handoff. The addon
+# bundles GPU userspace binaries and extra trust entries for a component this
+# board does not select yet ([components] has no GPU driver), so it is deferred.
 "gpu_addon" = false
 
 ["adt"]

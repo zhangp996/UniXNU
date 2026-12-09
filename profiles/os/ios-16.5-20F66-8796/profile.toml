@@ -76,6 +76,9 @@
 "tool" = "scripts/build-boot-runtime.py"
 # IPSW modules for the owner trust bundle (bundle-ipsw-trust.py).
 "trust_components" = ["StaticTrustCache", "Cryptex1,SystemTrustCache"]
+# gpu_addon = false: the first boot proves the kernel and Data handoff. The addon
+# bundles GPU userspace binaries and extra trust entries for a component this
+# board does not select yet ([components] has no GPU driver), so it is deferred.
 "gpu_addon" = false
 
 ["adt"]
