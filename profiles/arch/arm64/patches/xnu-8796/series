@@ -58,6 +58,9 @@ rebase/offline-owner-systemos-mount.patch
 ../../../../../patches/xnu/source-corecrypto14-bootstrap.patch
 rebase/source-machine-layer.patch
 ../../../../../patches/xnu/source-pthread-bootstrap.patch
+# XnuPrelink prelink support: both apply unchanged to xnu-8796 (Apple shipped no 8796 copy).
+component:XnuPrelink/patches/xnu-10063.141.1-security-init.patch
+component:XnuPrelink/patches/xnu-10063.141.1-sparse-index.patch
 ../../../../../patches/xnu/zzw-native-adreno-sandbox-grant.patch
 ../../../../../patches/xnu/zzwb-native-sandbox-grant-set-properties.patch
 rebase/zzx-pmap-sync-64bit-pa.patch

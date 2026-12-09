@@ -39,17 +39,28 @@
 "096-04088-077.dmg" = "64354ba3475d3c34d6fc531f75585a7b24af0fdb7a3a8a2bdf95c7f351a3f290"
 "096-04666-078.dmg" = "2279bf443856fcb6a3f00b1fa06a32ba02a66fdf6ab6b12019462c7498aafdd3"
 
-# TODO: "kernel" is the path of the built mach...unstripped.noctf once the XNU
-# build has run; "slide" is the kernelcache prelink slide; "early_security_init"
-# is the address of that symbol in the original kernelcache; "roots" is the
-# boot-critical kext set selected with the ABI audit tool.
+# Source of every value below, read from the pinned 16.5 kernelcache
+# (/opt/UniXNU/out/ipsw/20F66/kernelcache.decompressed, sha256 e6fa7559...):
+#  kernel      - xnu-8796 links mach.development.bcm2837.unstripped; there is no
+#                .unstripped.noctf in this train and its raw kernel carries no CTF.
+#  slide        - native __PRELINK_TEXT va (0xfffffff004004000, ARM64_PLKSEG_ADDR)
+#                minus original __PRELINK_TEXT va (0xfffffff004dd0000) = -0xdcc000.
+#  roots        - the reference iPadOS 17.7.11 boot-critical set, all 31 entries
+#                present in this kernelcache; the emitter pulls OSBundleLibraries
+#                and treats OSKernelResource entries as kernel interfaces.
+#  early_security_init intentionally unset: the AMFI kext carries 0 symbols and the
+#                kmod start is (kmod_info*, void*) rather than the void(void) hook;
+#                identifying it is a reversing task, so the pre-lockdown call is
+#                skipped (OSKext still starts AMFI normally).
 ["kernel"."prelink"]
-"tool" = "kits/XnuPrelink/emit_prelink.py"
+# scripts/emit-prelink-8796.py wraps kits/XnuPrelink/emit_prelink.py: it derives the
+# A11 Libm coefficient tables inside this kernelcache as known inline data before
+# the instruction inventory runs (see PATCH-TRIAGE.md).
+"tool" = "scripts/emit-prelink-8796.py"
 "kernel" = "build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837.unstripped"
 "kernelcache_sha256" = "e6fa75598f47b5a9460a60913e2ac8e4cd6cd60eb475bb31da65b68ffbcfdad5"
-"slide" = "TODO"
-"early_security_init" = "TODO"
-"roots" = []
+"slide" = "-0xdcc000"
+"roots" = ["com.apple.AppleFSCompression.AppleFSCompressionTypeZlib", "com.apple.driver.AppleARMPlatform", "com.apple.driver.AppleARMWatchdogTimer", "com.apple.driver.AppleAudioClockLibs", "com.apple.driver.AppleEffaceableStorage", "com.apple.driver.AppleIISController", "com.apple.driver.AppleM2ScalerCSCDriver", "com.apple.driver.AppleMobileFileIntegrity", "com.apple.driver.ApplePMGR", "com.apple.driver.IODARTFamily", "com.apple.filesystems.apfs", "com.apple.iokit.CoreAnalyticsFamily", "com.apple.iokit.IOAVFamily", "com.apple.iokit.IOAudio2Family", "com.apple.iokit.IOCECFamily", "com.apple.iokit.IOCryptoAcceleratorFamily", "com.apple.iokit.IOGPUFamily", "com.apple.iokit.IOHDCPFamily", "com.apple.iokit.IOMobileGraphicsFamily", "com.apple.iokit.IOReportFamily", "com.apple.iokit.IOSlowAdaptiveClockingFamily", "com.apple.iokit.IOStorageFamily", "com.apple.iokit.IOSurface", "com.apple.kec.Libm", "com.apple.kec.corecrypto", "com.apple.kext.AppleMatch", "com.apple.kext.CoreTrust", "com.apple.security.AppleImage4", "com.apple.security.sandbox", "com.apple.iokit.IOHIDFamily", "com.apple.iokit.IOHIDEventDriver"]
 
 ["payload"]
 "text_fixups" = []
