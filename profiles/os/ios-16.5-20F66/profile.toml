@@ -72,6 +72,9 @@
 "build" = "20F66"
 "data_gib" = 100
 "skip_setup" = false
+"tool" = "scripts/build-boot-runtime.py"
+# IPSW modules for the owner trust bundle (bundle-ipsw-trust.py).
+"trust_components" = ["StaticTrustCache", "Cryptex1,SystemTrustCache"]
 "gpu_addon" = false
 
 ["adt"]
