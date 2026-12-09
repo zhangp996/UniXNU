@@ -71,7 +71,7 @@
 # seed with --data-ramdisk.
 "target" = "ios16"
 "build" = "20F66"
-"data_gib" = 100
+"data_gib" = 8
 "skip_setup" = false
 "tool" = "scripts/build-boot-runtime.py"
 # IPSW modules for the owner trust bundle (bundle-ipsw-trust.py).
