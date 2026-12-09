@@ -117,6 +117,9 @@ def main():
     else:
         raise SystemExit('Too many inline-data ranges; refusing to continue')
     args.output.parent.mkdir(parents=True, exist_ok=True)
+    # The prelink ran; only --skip-prelink staging sets this true.  Record it
+    # explicitly so the candidate report is self-describing.
+    report['prelink_skipped'] = False
     args.output.write_bytes(image)
     args.output.with_suffix('.json').write_text(json.dumps(report, indent=2) + '\n')
     print(f'Experimental candidate: {len(image)} bytes; executable bytes unchanged; runtime unqualified')
