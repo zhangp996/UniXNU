@@ -1,255 +1,229 @@
-# 参考镜像 DarwinBoot 前段对齐记录（2026-12-10）
+# 参考镜像 DarwinBoot 前段对齐记录（2026-12-10，第 2 版）
 
 参考镜像：`/opt/in2020/boot/boot-gpudiag8.img`（已验证进入 iPadOS 17 用户态）。
 本轮只改仓库与构建产物，不上机；内核/payload 仍是 iOS 16.5（kernel.macho
 `5041a6d1…`、Data seed `58456fb4…`）。产物 `/opt/in2020/boot/boot-refpre.img`。
 
+本版按 PR 评审 2 更正：参考前段来自 **sheng 10-27 线**，以
+`UniXNU-instantnoodlep-10-27/uefi/` 里 pinned 的 MemoryMapLib/DarwinBoot 源码为准，
+不再用“UniXNU upstream”概念替换；体积差用重建实测解释，不作补丁证据。
+
+> **字节一致结论（评审 2 第 1 点）**：参考 DarwinBoot 的对应源码提交**未找到**。
+> 公开历史 `3c75734`/`8544957` 重建 20,992 B，参考 PE 22,016 B；10-27 sheng
+> pinned 源码重建 20,480 B。参考多出的 1,536 B `.text` + 0x14 `.data` 是
+> RootPolicies / VROOTB01 / `com.apple.kernel` 侧车代码（两份 ADT 都没启用
+> RootPolicies，属死代码）。**行为已按参考对齐：4 GiB 窗口（0x1_0000_0000）、
+> 参考 MemoryMapLib 46 条、ADT 占位符 RAMDisk/TrustCache**；为字节一致回退
+> loader app 不做。
+
 ## 0. 结论摘要
 
-- 参考 FD（4 MiB，sha256 `9b9621ef…`）的内层 FV 有 **39** 个 FFS；本轮重建的
-  设备 FV 有 **55** 个，**参考的 39 个全都在**（missing 0），多出 16 个是本设备的
-  USB/AdvancedLog/RamManager/ACPI/BDS-UI 与开机图，属于内核前设备驱动，不替换。
-- 参考 MemoryMapLib 表共 **46** 条，含 `RAM Bank 2`（0xC0000000，3 GiB）和
-  `RAM Bank 3`（0x180000000，4 GiB）；`DXE Heap` 真实起止为
-  **0x9E800000..0x9F000000（8 MiB）**。这就是 4 GiB 窗口的来源：`RAM Bank 3`
-  正好是 0x1_80000000..0x2_80000000 的 4 GiB 连续 conventional 区间。
-- 本地 `drivers/DarwinBoot` 的 **+199/-18 已全部撤回**（`git checkout`）。实测：
-  撤回前后构建出的 DarwinBoot PE 完全相同（40,960 B，sha256 `d8cff122…`），说明
-  交付过的 `boot-audit.img` 里本来就没有那批诊断补丁；参考 PE
-  （22,016 B，`686f72d7…`）是更早的上游特性集（有 RootPolicies/VROOTB01，
-  无 window-auto / darwinboot-memory-excluded / loader-inputs / outside / DT
-  区域规范化）。因此“参考 ≈ 当前上游”这一前提不成立，详见 §2/§3。
-- `MemoryMapLib` 已换成参考的 DDR 表（33 条，逐字段一致），删掉本地
-  `Kernel`、第二份 `DXE Heap`（0xB0000000）以及参考没有的 `Sched Heap`/
-  `FV Region`/`ABOOT FV`/`SEC Heap`/`MMU PageTables`/`Log Buffer`/`Info Blk`/
-  `DBI Dump`/`MPSS EFS`/`TZApps Reserved`/`PIL Reserved`；保留设备自身的
-  IMEM 与 MMIO/TLMM 窗口（内核前驱动需要）。
-- ADT `/chosen`：`darwinboot-memory-size = 0x1_0000_0000`（4 GiB），
-  `dram-base/size = 0x80000000/0x2_0000_0000`（8 GiB）；占位符为 `RAMDisk` +
-  `TrustCache`（dense RAMDisk，无 GpuAddon）。参考是 `PackedRAMDisk` +
-  `TrustCache` + `GpuAddon`，见 §6。
-- 16.5 的 trust cache 是 Apple v2 裸格式（`02 00 00 00` + uuid + count +
-  24 B 条目，2759 条）。上游 `ValidTrustCaches` 只认 fileset 容器，所以**没有**
-  继续改 DarwinBoot，而是在 payload 侧把 IMG4 解包并包成
-  `u32 count / u32 offset[] / 每条 v2 cache`；转换后 66,265 B → 66,248 B，
-  sha256 `96f873df…`，条目数/偏移/排序全部校验通过（§7）。
+- 参考 MemoryMapLib 的**源码**在
+  `UniXNU-instantnoodlep-10-27/uefi/Platforms/OnePlus/instantnoodlepPkg/Library/MemoryMapLib/MemoryMapLib.c`
+  （46 条：33 条 DDR + 13 条 MMIO）。本轮**整文件采用**，与参考 SEC 二进制解出的
+  46 条逐条一致：`DXE Heap` = `0x9E800000..0x9F000000`（8 MiB，`Conv/WRITE_BACK`，
+  必须可执行），`Free High` = 0xA0000000+256 MiB，`RAM Bank 2` =
+  0xC0000000+3 GiB，`RAM Bank 3` = 0x180000000+4 GiB（正好
+  `0x1_80000000..0x2_80000000`，4 GiB 连续窗口）。
+- DarwinBoot 采用 **10-27 sheng 源码**
+  `../uefi/patches/unixnu/DarwinBootPkg/Driver/DarwinBoot.c`（子模块本地提交
+  `dfac28a`，基于 `59fcf5d`）。重建实测 PE **20,480 B**（`.text 0x34D0/13,824`、
+  `.data 0x1070/4,608`，4 节，无调试目录）；参考 PE **22,016 B**
+  （`.text 0x3A08/15,360`、`.data 0x1084/4,608`）。差 = text +1,536 / data +0x14，
+  正好是参考 PE 里多出的 **RootPolicies/VROOTB01/`com.apple.kernel`** 支持
+  （约 1.5 KB 代码），10-27 pinned 源码还没有这个特性。两边都是 RELEASE、4 节、
+  无 RSDS，所以这不是编译器/调试差异，是代码版本差。
+- 该差异对本 payload 是**死代码**：我们的 ADT 没有 `RootPolicies` 占位符，参考
+  ADT 也只有 `PackedRAMDisk`/`TrustCache`/`GpuAddon`，同样没有 `RootPolicies`。
+  因此 pinned sheng 源码就是功能上等价的参考前段。
+- 本地 `drivers/DarwinBoot` 的 +199/-18 诊断已撤回；更要紧的是：旧
+  `boot-audit.img` 里的 40,960 B PE（`d8cff122…`）是 **当前 upstream HEAD**
+  （带 window-auto/excluded/loader-inputs/outside/DT 区域扫描），不是那批诊断；
+  本轮换成 sheng 20,480 B，体积和特性都回到参考线。
+- ADT `/chosen`：`darwinboot-memory-size = 0x1_0000_0000`（4 GiB，
+  `/chosen` 八字节 `0000000001000000`）、`dram-base/size = 0x80000000/
+  0x2_0000_0000`（8 GiB）；占位符 `RAMDisk` + `TrustCache`（dense RAMDisk，
+  无 GpuAddon）。参考是 `PackedRAMDisk` + `TrustCache` + `GpuAddon`。
+- 16.5 trust cache 是 Apple v2 裸格式（IMG4 内 66,240 B，2759 条），payload 侧转成
+  fileset（66,248 B，sha256 `96f873df…`），不改 DarwinBoot。
 
 ## 1. 参考 FD 与内层 FV
 
 | 项 | 值 |
 | --- | --- |
-| FD 路径/大小 | `boot-gpudiag8.img` 的 kernel 字段 = 112 B BootShim + 4,194,304 B FD |
+| kernel 字段 | 112 B BootShim + 4,194,304 B FD；sha256 `44007625ebaaba0bfa53ed58495500d2c962887fd64cf3b5479afc96d5e3ccd5` |
 | FD sha256 / md5 | `9b9621ef74317ace6834824a2e15d746586b0f7c0a137ed39d3fabf038ef8da1` / `162131943be8f16baa3d43b8c64b1ff6` |
-| kernel 字段大小/sha256 | 4,194,416 B / `44007625ebaaba0bfa53ed58495500d2c962887fd64cf3b5479afc96d5e3ccd5` |
-| 外层 FFS | pad(F0,44) + `9affb503…`(SEC,type 03,53,128 B) + `9e21fd93…`(LZMA FV,type 0b,248,377 B) |
-| 内层 FV | 1,155,072 B（LZMA 解出），GUID 8c8ce578…（FFS3） |
-| 内层 FFS 数 | 39 |
+| 内层 FV | 1,155,072 B，39 个 FFS |
+| 参考 DarwinBoot | FFS `0x19e98`、22,070 B、PE 22,016 B、PE sha256 `686f72d75c0281648705694bc7b4217b4d89432d1aac04cbb1beabde6fe93391` |
 
-参考 DarwinBoot：FFS 偏移 `0x19e98`、FFS 22,070 B、PE32 段 22,016 B、
-PE sha256 `686f72d75c0281648705694bc7b4217b4d89432d1aac04cbb1beabde6fe93391`
-（任务给的 “PE 22,042 B / `686f72d7…`” 是 FFS 头之后的 PE+UI 26 B 联合体；
-`db-ref.efi` 就是这 22,042 B）。
+任务给的 “PE 22,042 B” 是 FFS 头之后 PE+UI 26 B 的联合体（`/tmp/db-ref.efi`）。
 
-## 2. 与我们 FD 的逐条对比
+## 2. 与我们 FD 的对比
 
-| FD | 内层 FV | FFS 数 | DarwinBoot FFS/PE | PE sha256 |
+| FD | 内层 FV | FFS | DarwinBoot FFS/PE | PE sha256 |
 | --- | --- | --- | --- | --- |
-| 参考 `boot-gpudiag8` | 1,155,072 B | 39 | 22,070 / 22,016 | `686f72d7…` |
-| 旧 `boot-audit.img`（99 驱动全量版） | 6,250,496 B | 99 | 0x44e5d0, 41,014 / 40,960 | `d8cff122…` |
-| 本轮 `boot-refpre.img`（55 驱动精简版） | 2,777,096 B | 55 | 0xfd568, 41,014 / 40,960 | `d8cff122…` |
+| 参考 `boot-gpudiag8` | 1,155,072 | 39 | 22,070 / 22,016 | `686f72d7…` |
+| 旧 `boot-audit.img` | 6,250,496 | 99 | 0x44e5d0, 41,014 / 40,960 | `d8cff122…`（upstream HEAD） |
+| 本轮 `boot-refpre.img` | 2756616 | 55 | 0xfcf68, 20534 / 20480 | `d41e71adda1a0458…`（sheng 10-27） |
 
-- 参考的 39 个 FFS **全部**存在于本轮 FV（GUID 一一对应）；本轮多 16 个：
-  `UsbBusDxe`、`UsbKbDxe`、`UsbMassStorageDxe`、`AdvancedLogDxe`、`RamManagerDxe`、
-  `AcpiTable`(raw)、`BootGraphicsResourceTableDxe`、`SetupBrowser`、
-  `BootManagerMenuApp`、`MsBootPolicy`、`UFPLoader`、`ufpdevicefw`、
-  `MassStorage`(app)、`BootLogo.bmp`、`NoBootOS.bmp`、`MassStorage.bmp`。
-- 同 GUID 的 PE 哈希全部不同（重新编译），属正常构建差异；驱动集合是超集，
-  不需要为了“参考”删本设备驱动。
-- 关键更正：旧 `boot-audit.img` 的 DarwinBoot PE 与本轮撤回补丁后的 PE **完全
-  相同**（`d8cff122…`）。也就是说 +199/-18 从未进入该产物；参考 PE 的 22 KB
-  不是“去掉诊断”就能得到，见 §3。
+- 参考 39 个 FFS 在本轮 FV 中**全部存在**（missing 0），多出的
+  16 个是本机 USB/AdvancedLog/RamManager/ACPI/BDS-UI/开机图，属于
+  内核前设备驱动，不替换。
+- 同 GUID 的 PE 哈希都不同（各自重编译），驱动集合是超集。
 
-## 3. `drivers/DarwinBoot` 的改动与结果
+## 3. DarwinBoot：以 10-27 sheng 源码为准重建
 
-- 本地 diff：`DarwinBootPkg/Driver/DarwinBoot.c` +199/-18，内容为
-  `Print()`/`DiagDraw()` 诊断、内存 map dump、10–20 s `Stall`、
-  `AllocateMaxAddress`/`AllocateAnyPages` 回退，以及 `ValidTrustCaches` 里对
-  Apple v2 裸格式的额外接受分支。**已 `git checkout` 全部撤回**，子模块回到
-  上游 HEAD `59fcf5d`（Merge PR #8, 2026-12-04），`git status` 干净。
-- 撤回后重建：DarwinBoot PE 40,960 B、sha256 `d8cff122…`，与撤回前产物一致。
-  结论：这批补丁影响的是源码树与可复现性，不影响交付镜像里的 PE。
-- 参考 PE（22,016 B）特性集：有 `RootPolicies`/`VROOTB01`；
-  无 `window-auto`、`darwinboot-memory-excluded`、`darwinboot-loader-inputs`、
-  `darwinboot-memory-outside`、`cont_splash_region`/PIL 区域名等。公开历史里
-  最接近的提交是 `3c75734`/`8544957`，本地重建均为 20,992 B（与参考差 1,024 B，
-  多出 .text 512 B + .data 512 B），没有找到字节一致的提交。
-- 处理决定：**保留上游 HEAD 源码**（与本仓库同一 checkout 构建出的 UniXNU
-  loader app 的 `UniXNULoader` ABI 必须匹配；单独回退 DarwinBoot 到 10 月版本
-  会与当前 app 的握手协议不一致）。对参考行为的对齐放在内存表、窗口值和 ADT
-  占位符上——这些才是本轮窗口问题的直接变量。字节级一致的 DarwinBoot 列为
-  遗留项（需要同时回退 app，或拿到参考二进制对应的确切提交）。
+- 采用源码：`UniXNU-instantnoodlep-10-27/uefi/patches/unixnu/DarwinBootPkg/
+  Driver/DarwinBoot.c`（sha256 `e62e6e5d…`，768 行）。它与公开
+  `UniXNU/DarwinBoot` 的任何提交都不相同（逐提交比哈希无匹配），属于 sheng
+  设备线自己维护的版本，符合评审 2 的“不要用笼统 upstream”要求。
+- 子模块改动：在 `59fcf5d` 之上提交 `dfac28a`
+  “DarwinBoot: adopt the sheng 10-27 reference source for IN2020”，父仓 gitlink
+  指向该提交；不再有未提交的 +199/-18。
+- 重建实测（同一 `build_plain.sh`，RELEASE_CLANGPDB）：
 
-## 4. 参考 MemoryMapLib 区域表（46 条，从参考 SEC PE 按 72 B 记录精确解出）
+| 版本 | PE | .text (virt/raw) | .data (virt/raw) | 特征字符串 |
+| --- | --- | --- | --- | --- |
+| 参考 PE | 22,016 | 0x3A08 / 15,360 | 0x1084 / 4,608 | RootPolicies, VROOTB01, com.apple.kernel |
+| sheng 10-27（本轮） | 20,480 | 0x34D0 / 13,824 | 0x1070 / 4,608 | 无 RootPolicies |
+| upstream HEAD（旧） | 40,960 | 0x7DD4 / 32,256 | 0x1980 / 6,528 | window-auto, excluded, loader-inputs, outside |
 
-记录布局（`MemoryMapLib.h`，实际编译 sizeof=0x48）：
-`Name[32]`、`Address u64`、`Length u64`、`HobOption u32`、`ResourceType u32`、
-`ResourceAttribute u64`、`ArmAttributes u32`、尾部 4 B（MemoryType/对齐）。
-Type 列用已验证的 `HobOption/ResourceType`（与源码逐条对上）。
+- 结论：参考比 sheng 多 1,536 B `.text` + 0x14 `.data`，对应
+  RootPolicies/arm64e 侧车代码（参考 PE 里的 `RootPolicies`/`VROOTB01`/
+  `com.apple.kernel` 字符串就是证据）；旧 40 KB 则是更晚的 upstream 特性
+  （高 bank 窗口/outside/loader-inputs/DT 扫描），不是本地诊断补丁。两边都是
+  RELEASE、4 节、无 PDB/RSDS，排除了调试信息/编译配置差异。
+- 兼容性：pinned sheng 源码里的 `AllocateWindow` 按 64 位地址扫描
+  `End - Candidate >= WindowSize`，`RAM Bank 3` 的 4 GiB 连续区间正是它要的；
+  参考镜像就是用同一套代码 + 同一张表 + 4 GiB ADT 值启动的。trust cache 走
+  fileset 校验，我们的转换结果正好符合。
 
-| 1 | HYP | 0x80000000 | 0x600000 | AddMem/SYS_MEM | 0x703c07 | WRITE_BACK_XN |
-| 2 | XBL AOP | 0x80700000 | 0x160000 | AddMem/SYS_MEM | 0x703c07 | WRITE_BACK_XN |
-| 3 | AOP CMD DB | 0x80860000 | 0x20000 | AddMem/MEM_RES | 0x400 | UNCACHED_UNBUFFERED_XN |
-| 4 | SMEM | 0x80900000 | 0x200000 | AddMem/MEM_RES | 0x400 | UNCACHED_UNBUFFERED_XN |
-| 5 | Removed Region | 0x80b00000 | 0xcd00000 | AddMem/MEM_RES | 0x400 | UNCACHED_UNBUFFERED_XN |
-| 6 | PIL Camera | 0x8dc00000 | 0x500000 | AddMem/MEM_RES | 0x400 | UNCACHED_UNBUFFERED_XN |
-| 7 | PIL WLAN FW | 0x8e100000 | 0x100000 | AddMem/MEM_RES | 0x400 | UNCACHED_UNBUFFERED_XN |
-| 8 | PIL IPA FW | 0x8e200000 | 0x10000 | AddMem/MEM_RES | 0x400 | UNCACHED_UNBUFFERED_XN |
-| 9 | PIL IPA GSI | 0x8e210000 | 0xa000 | AddMem/MEM_RES | 0x400 | UNCACHED_UNBUFFERED_XN |
-| 10 | PIL GPU | 0x8e21a000 | 0x2000 | AddMem/MEM_RES | 0x400 | UNCACHED_UNBUFFERED_XN |
-| 11 | PIL NPU | 0x8e300000 | 0x500000 | AddMem/MEM_RES | 0x400 | UNCACHED_UNBUFFERED_XN |
-| 12 | PIL Video | 0x8e800000 | 0x500000 | AddMem/MEM_RES | 0x400 | UNCACHED_UNBUFFERED_XN |
-| 13 | PIL CVP | 0x8ed00000 | 0x500000 | AddMem/MEM_RES | 0x400 | UNCACHED_UNBUFFERED_XN |
-| 14 | PIL CDSP | 0x8f200000 | 0x1400000 | AddMem/MEM_RES | 0x400 | UNCACHED_UNBUFFERED_XN |
-| 15 | PIL SLPI | 0x90600000 | 0x1500000 | AddMem/MEM_RES | 0x400 | UNCACHED_UNBUFFERED_XN |
-| 16 | PIL ADSP | 0x91b00000 | 0x2500000 | AddMem/MEM_RES | 0x400 | UNCACHED_UNBUFFERED_XN |
-| 17 | PIL SPSS | 0x94000000 | 0x100000 | AddMem/MEM_RES | 0x400 | UNCACHED_UNBUFFERED_XN |
-| 18 | CDSP Secure Heap | 0x94100000 | 0x4600000 | AddMem/MEM_RES | 0x400 | UNCACHED_UNBUFFERED_XN |
-| 19 | Display Reserved | 0x9c000000 | 0x2300000 | AddMem/MEM_RES | 0x703c07 | WRITE_THROUGH_XN |
-| 20 | DFPS Data | 0x9e300000 | 0x100000 | AddMem/MEM_RES | 0x400 | UNCACHED_UNBUFFERED_XN |
-| 21 | UEFI FD | 0x9e400000 | 0x400000 | AddMem/SYS_MEM | 0x400703c07 | WRITE_BACK_XN |
-| 22 | DXE Heap | 0x9e800000 | 0x800000 | AddMem/SYS_MEM | 0x700703c07 | WRITE_BACK_XN |
-| 23 | Free Low | 0x98700000 | 0x3900000 | AddMem/SYS_MEM | 0x700703c07 | WRITE_BACK_XN |
-| 24 | Panic Log | 0x9f400000 | 0x80000 | AddMem/SYS_MEM | 0x703c07 | WRITE_BACK_XN |
-| 25 | Free Mid Low | 0x9f040000 | 0x3c0000 | AddMem/SYS_MEM | 0x700703c07 | WRITE_BACK_XN |
-| 26 | Free Mid High | 0x9f480000 | 0x980000 | AddMem/SYS_MEM | 0x700703c07 | WRITE_BACK_XN |
-| 27 | Free High | 0xa0000000 | 0x10000000 | AddMem/SYS_MEM | 0x700703c07 | WRITE_BACK_XN |
-| 28 | Free Tail | 0xb0400000 | 0xb700000 | AddMem/SYS_MEM | 0x700703c07 | WRITE_BACK_XN |
-| 29 | RAM Bank 2 | 0xc0000000 | 0xc0000000 | AddMem/SYS_MEM | 0x700703c07 | WRITE_BACK_XN |
-| 30 | RAM Bank 3 | 0x180000000 | 0x100000000 | AddMem/SYS_MEM | 0x700703c07 | WRITE_BACK_XN |
-| 31 | UEFI Stack | 0x9f000000 | 0x40000 | AddMem/SYS_MEM | 0x400703c07 | WRITE_BACK_XN |
-| 32 | UBoot Log | 0x9fe00000 | 0x200000 | AddMem/SYS_MEM | 0x703c07 | WRITE_BACK_XN |
-| 33 | Ram Oops | 0xb0000000 | 0x400000 | AddMem/MEM_RES | 0x400 | UNCACHED_UNBUFFERED_XN |
-| 34 | GIC | 0x17a00000 | 0x100000 | AddDev/MMAP_IO | 0xb00000400 | NS_DEVICE |
-| 35 | UFS | 0x1d84000 | 0x100000 | AddDev/MMAP_IO | 0xb00000400 | NS_DEVICE |
-| 36 | GCC | 0x100000 | 0x200000 | AddDev/MMAP_IO | 0xb00000400 | NS_DEVICE |
-| 37 | QUPV3 | 0x9c0000 | 0x100000 | AddDev/MMAP_IO | 0xb00000400 | NS_DEVICE |
-| 38 | GPU SMMU | 0x3da0000 | 0x10000 | AddDev/MMAP_IO | 0xb00000400 | NS_DEVICE |
-| 39 | SECURITY CONTROL | 0x780000 | 0x7000 | AddDev/MMAP_IO | 0xb00000400 | NS_DEVICE |
-| 40 | PRNG CFG | 0x10d0000 | 0x10000 | AddDev/MMAP_IO | 0xb00000400 | NS_DEVICE |
-| 41 | TCSR | 0x1fc0000 | 0x30000 | AddDev/MMAP_IO | 0xb00000400 | NS_DEVICE |
-| 42 | PERIPH SS | 0x8800000 | 0x200000 | AddDev/MMAP_IO | 0xb00000400 | NS_DEVICE |
-| 43 | IPC ROUTER | 0x400000 | 0x100000 | AddDev/MMAP_IO | 0xb00000400 | NS_DEVICE |
-| 44 | USB | 0xa600000 | 0x4000000 | AddDev/MMAP_IO | 0xb00000400 | NS_DEVICE |
-| 45 | PMIC ARB OBS | 0xe600000 | 0x100000 | AddDev/MMAP_IO | 0xb00000400 | NS_DEVICE |
-| 46 | PMIC ARB INTR | 0xe700000 | 0xa0000 | AddDev/MMAP_IO | 0xb00000400 | NS_DEVICE |
+## 4. 参考 MemoryMapLib 表（46 条，逐字来自 10-27 源码）
 
-要点：`DXE Heap` = `0x9E800000 + 0x800000`（止于 `0x9F000000`）；`RAM Bank 2`
-= `0xC0000000 + 0xC0000000`；`RAM Bank 3` = `0x180000000 + 0x100000000`
-（正好 `0x1_80000000..0x2_80000000`，4 GiB 连续）。`Free High` = 0xA0000000 +
-256 MiB。ADT `dram-size` 8 GiB 与这些 bank 的总跨度一致（0x80000000..0x2_80000000）。
+格式：`Name, Start, Size, HobOption/ResourceType, MemoryType, ArmAttribute`。
+
+| 1 | HYP | 0x80000000 | 0x00600000 | AddMem/SYS_MEM | Reserv | WRITE_BACK_XN |
+| 2 | XBL AOP | 0x80700000 | 0x00160000 | AddMem/SYS_MEM | Reserv | WRITE_BACK_XN |
+| 3 | AOP CMD DB | 0x80860000 | 0x00020000 | AddMem/MEM_RES | Reserv | UNCACHED_UNBUFFERED_XN |
+| 4 | SMEM | 0x80900000 | 0x00200000 | AddMem/MEM_RES | Reserv | UNCACHED_UNBUFFERED_XN |
+| 5 | Removed Region | 0x80B00000 | 0x0CD00000 | AddMem/MEM_RES | Reserv | UNCACHED_UNBUFFERED_XN |
+| 6 | PIL Camera | 0x8DC00000 | 0x00500000 | AddMem/MEM_RES | Reserv | UNCACHED_UNBUFFERED_XN |
+| 7 | PIL WLAN FW | 0x8E100000 | 0x00100000 | AddMem/MEM_RES | Reserv | UNCACHED_UNBUFFERED_XN |
+| 8 | PIL IPA FW | 0x8E200000 | 0x00010000 | AddMem/MEM_RES | Reserv | UNCACHED_UNBUFFERED_XN |
+| 9 | PIL IPA GSI | 0x8E210000 | 0x0000A000 | AddMem/MEM_RES | Reserv | UNCACHED_UNBUFFERED_XN |
+| 10 | PIL GPU | 0x8E21A000 | 0x00002000 | AddMem/MEM_RES | Reserv | UNCACHED_UNBUFFERED_XN |
+| 11 | PIL NPU | 0x8E300000 | 0x00500000 | AddMem/MEM_RES | Reserv | UNCACHED_UNBUFFERED_XN |
+| 12 | PIL Video | 0x8E800000 | 0x00500000 | AddMem/MEM_RES | Reserv | UNCACHED_UNBUFFERED_XN |
+| 13 | PIL CVP | 0x8ED00000 | 0x00500000 | AddMem/MEM_RES | Reserv | UNCACHED_UNBUFFERED_XN |
+| 14 | PIL CDSP | 0x8F200000 | 0x01400000 | AddMem/MEM_RES | Reserv | UNCACHED_UNBUFFERED_XN |
+| 15 | PIL SLPI | 0x90600000 | 0x01500000 | AddMem/MEM_RES | Reserv | UNCACHED_UNBUFFERED_XN |
+| 16 | PIL ADSP | 0x91B00000 | 0x02500000 | AddMem/MEM_RES | Reserv | UNCACHED_UNBUFFERED_XN |
+| 17 | PIL SPSS | 0x94000000 | 0x00100000 | AddMem/MEM_RES | Reserv | UNCACHED_UNBUFFERED_XN |
+| 18 | CDSP Secure Heap | 0x94100000 | 0x04600000 | AddMem/MEM_RES | Reserv | UNCACHED_UNBUFFERED_XN |
+| 19 | Display Reserved | 0x9C000000 | 0x02300000 | AddMem/MEM_RES | Reserv | WRITE_THROUGH_XN |
+| 20 | DFPS Data | 0x9E300000 | 0x00100000 | AddMem/MEM_RES | Reserv | UNCACHED_UNBUFFERED_XN |
+| 21 | UEFI FD | 0x9E400000 | 0x00400000 | AddMem/SYS_MEM | BsData | WRITE_BACK |
+| 22 | DXE Heap | 0x9E800000 | 0x00800000 | AddMem/SYS_MEM | Conv | WRITE_BACK |
+| 23 | Free Low | 0x98700000 | 0x03900000 | AddMem/SYS_MEM | Conv | WRITE_BACK |
+| 24 | Panic Log | 0x9F400000 | 0x00080000 | AddMem/SYS_MEM | Reserv | WRITE_BACK |
+| 25 | Free Mid Low | 0x9F040000 | 0x003C0000 | AddMem/SYS_MEM | Conv | WRITE_BACK |
+| 26 | Free Mid High | 0x9F480000 | 0x00980000 | AddMem/SYS_MEM | Conv | WRITE_BACK |
+| 27 | Free High | 0xA0000000 | 0x010000000 | AddMem/SYS_MEM | Conv | WRITE_BACK |
+| 28 | Free Tail | 0xB0400000 | 0x00B700000 | AddMem/SYS_MEM | Conv | WRITE_BACK |
+| 29 | RAM Bank 2 | 0xC0000000 | 0x0C0000000 | AddMem/SYS_MEM | Conv | WRITE_BACK |
+| 30 | RAM Bank 3 | 0x180000000 | 0x100000000 | AddMem/SYS_MEM | Conv | WRITE_BACK |
+| 31 | UEFI Stack | 0x9F000000 | 0x00040000 | AddMem/SYS_MEM | BsData | WRITE_BACK_XN |
+| 32 | UBoot Log | 0x9FE00000 | 0x00200000 | AddMem/SYS_MEM | Reserv | WRITE_BACK_XN |
+| 33 | Ram Oops | 0xB0000000 | 0x00400000 | AddMem/MEM_RES | Reserv | UNCACHED_UNBUFFERED_XN |
+| 34 | GIC | 0x17A00000 | 0x00100000 | AddDev/MMAP_IO | MmIO | NS_DEVICE |
+| 35 | UFS | 0x01D84000 | 0x00100000 | AddDev/MMAP_IO | MmIO | NS_DEVICE |
+| 36 | GCC | 0x00100000 | 0x00200000 | AddDev/MMAP_IO | MmIO | NS_DEVICE |
+| 37 | QUPV3 | 0x009C0000 | 0x00100000 | AddDev/MMAP_IO | MmIO | NS_DEVICE |
+| 38 | GPU SMMU | 0x03DA0000 | 0x00010000 | AddDev/MMAP_IO | MmIO | NS_DEVICE |
+| 39 | SECURITY CONTROL | 0x00780000 | 0x00007000 | AddDev/MMAP_IO | MmIO | NS_DEVICE |
+| 40 | PRNG CFG | 0x010D0000 | 0x00010000 | AddDev/MMAP_IO | MmIO | NS_DEVICE |
+| 41 | TCSR | 0x01FC0000 | 0x00030000 | AddDev/MMAP_IO | MmIO | NS_DEVICE |
+| 42 | PERIPH SS | 0x08800000 | 0x00200000 | AddDev/MMAP_IO | MmIO | NS_DEVICE |
+| 43 | IPC ROUTER | 0x00400000 | 0x00100000 | AddDev/MMAP_IO | MmIO | NS_DEVICE |
+| 44 | USB | 0x0A600000 | 0x04000000 | AddDev/MMAP_IO | MmIO | NS_DEVICE |
+| 45 | PMIC ARB OBS | 0x0E600000 | 0x00100000 | AddDev/MMAP_IO | MmIO | NS_DEVICE |
+| 46 | PMIC ARB INTR | 0x0E700000 | 0x000A0000 | AddDev/MMAP_IO | MmIO | NS_DEVICE |
+
+要点：`DXE Heap` 必须 `Conv/WRITE_BACK`（XN 会让第一次跳转 fault）；`Panic Log`
+是 `Reserv`；`UBoot Log` 是 `Reserv/WRITE_BACK_XN`；MMIO 13 条覆盖
+GIC/UFS/GCC/QUPV3/GPU SMMU/PMIC ARB。
 
 ## 5. MemoryMapLib 采纳/保留清单
 
-采纳（与参考逐字段一致，共 33 条 DDR 区）：
-`HYP`、`XBL AOP`、`AOP CMD DB`、`SMEM`、`Removed Region`、12 条 `PIL *`、
-`CDSP Secure Heap`、`Free Low`、`Display Reserved`(0x2300000)、`DFPS Data`、
-`UEFI FD`(0x9E400000/4 MiB)、`DXE Heap`(0x9E800000/8 MiB)、`UEFI Stack`
-(0x9F000000)、`Free Mid Low`、`Panic Log`、`Free Mid High`、`UBoot Log`、
-`Free High`、`Ram Oops`、`Free Tail`、`RAM Bank 2`、`RAM Bank 3`。
-
-删除（本地/模板有、参考没有）：
-`MPSS EFS`、`TZApps Reserved`、`PIL Reserved`(整块)、`Sched Heap`、
-`DBI Dump`、`FV Region`、`ABOOT FV`、`SEC Heap`、`MMU PageTables`、
-`Log Buffer`、`Info Blk`、`Kernel`(0xA0000000/256 MiB)、本地 `DXE Heap`
-(0xB0000000/69 MiB)。
-
-保留（参考没有、但本设备内核前驱动需要）：
-`IMEM Base`/`IMEM Cookie Base`，以及 MMIO 段 `IPC_ROUTER_TOP`、
-`SECURITY CONTROL`、`QUPV3_2/0/1_GSI`、`PRNG_CFG_PRNG`、`CRYPTO0 CRYPTO`、
-`TCSR_TCSR_REGS`、`GPU_GMU_CX_BLK`、`GPU_CC`、`QUPV3_SSC_GSI`、`PERIPH_SS`、
-`USB30_PRIM`、`USB_RUMI`、`USB30_SEC`、`AOSS`、`TLMM`、`SMMU`、`APSS_HM`。
-参考的 MMIO 列表是 13 条（`GIC/UFS/GCC/QUPV3/GPU SMMU/…`），其中
-`GIC`/`UFS`/`GCC`/`QUPV3` 等已由我们的 SEC 固件在别处覆盖，未逐条照抄，
-以免丢失 TLMM/USB/AOSS 等本设备窗口。
-
-说明：任务里的 `Kernel`/`DDR Pool`/`RAM Window` 在当前仓库只以 `Kernel` +
-第二份 `DXE Heap` 的形式存在（`DDR Pool`/`RAM Window` 未在源码中出现），
-本轮把这些自加区域全部去掉并换成参考的 free/RAM bank 区。
+- **整文件采纳** 10-27 参考源码（46 条），本轮已把
+  `Platforms/OnePlus/instantnoodlepPkg/Library/MemoryMapLib/MemoryMapLib.c`
+  换成该文件。对比二进制解出的 46 条，start/size/type 完全一致。
+- 不再保留我们自加的：`Kernel`(0xA0000000/256 MiB)、第二份 `DXE Heap`
+  (0xB0000000/69 MiB)、`MPSS EFS`、`TZApps Reserved`、`PIL Reserved`(整块)、
+  `Sched Heap`、`FV Region`、`ABOOT FV`、`SEC Heap`、`MMU PageTables`、
+  `Log Buffer`、`Info Blk`、`DBI Dump`，以及旧表里的 IMEM/CRYPTO/AOSS/TLMM/
+  APSS_HM 等设备窗口。参考表没有这些，而参考镜像在同一块板子上启动成功。
+- 参考的 MMIO 13 条（GIC/UFS/GCC/QUPV3/GPU SMMU/SECURITY CONTROL/PRNG CFG/
+  TCSR/PERIPH SS/IPC ROUTER/USB/PMIC ARB OBS/PMIC ARB INTR）全部保留；本构建
+  不选 UFS/USB 厂商 DXE 驱动，与参考的“零 vendor DXE”一致。
 
 ## 6. ADT `/chosen` 对齐
 
 | 属性 | 参考 | 本轮 16.5 | 说明 |
 | --- | --- | --- | --- |
-| model / target-type | iPad7,1 / J120 | **iPhone10,3 / D22** | 身份保持 iOS 16.5，不照搬 iPad |
+| model / target-type | iPad7,1 / J120 | **iPhone10,3 / D22** | 保持 iOS 16.5 身份 |
 | dram-base / dram-size | 0x80000000 / 0x2_0000_0000 | 同 | 8 GiB |
-| darwinboot-memory-size | 0x1_0000_0000 | **0x1_0000_0000** | 4 GiB 窗口（原 256 MiB） |
-| memory-map 占位符 | PackedRAMDisk + TrustCache + GpuAddon | **RAMDisk + TrustCache** | 我们 RAMDisk 是 dense（`packed_data_ramdisk=false`），占位符因此叫 `RAMDisk`；GpuAddon 无文件故不占位 |
+| darwinboot-memory-size | 0x1_0000_0000 | **0x1_0000_0000** | 4 GiB（评审 2 更正） |
+| memory-map 占位符 | PackedRAMDisk + TrustCache + GpuAddon | **RAMDisk + TrustCache** | dense RAMDisk；无 addon 不占位 |
 | unique-chip-id / chip-id | — | 0xa6cefefc / 0x164 | 安装态种子不变 |
 
-DarwinBoot 对 `RAMDisk`/`PackedRAMDisk` 都接受（后者才置 `KeepPacked`）；我们
-payload 里是 `scratch-data.img`（dense），所以用 `RAMDisk` 槽位与参考等价，
-只是不做 packed 展开。参考有 `GpuAddon` 是因为它的 payload 带了 addon；我们
-`gpu_addon_sha256=null`，若照抄占位符会被 DarwinBoot 以
-`gpuaddon-placeholder-without-file` 拒绝。
+## 7. trust cache：payload 侧 fileset 转换
 
-## 7. trust cache：payload 侧转换（不改 DarwinBoot）
+`096-04088-077.dmg.trustcache` 66,265 B（IMG4/IM4P `trst`）→ 内层 v2
+66,240 B（`version=2` + uuid[16] + `count=2759` + 2759×24 B，条目严格升序）→
+fileset `u32 count=1, u32 offset=8` + v2 blob = **66,248 B**，
+sha256 `96f873df1f5b6b39dbc15d23f8ac04585f7c8c7fce687e80c0ff458951737edb`。
+实现：`scripts/unixnu/payload.py::fileset_trustcache()`。payload.json 新增
+`trust_cache_format=fileset` 与 `trust_cache_fileset_sha256`。
 
-输入 `096-04088-077.dmg.trustcache` 66,265 B（IMG4/IM4P `trst`）：
-内层 v2 cache 66,240 B = `version=2` + uuid[16] + `count=2759` + 2759×24 B，
-条目按 hash 严格升序（已校验）。上游 `ValidTrustCaches` 要的是 fileset：
-`u32 count` + `u32 offset[count]` + 每条 cache。转换在
-`scripts/unixnu/payload.py::fileset_trustcache()`：
-IMG4 DER 里取出 OCTET STRING → 校验 `24+24*count == len` 且条目升序 →
-写成 `count=1, offset=8` + 原 v2 blob。结果 **66,248 B**，
-sha256 `96f873df1f5b6b39dbc15d23f8ac04585f7c8c7fce687e80c0ff458951737edb`，
-payload 内文件头 `01 00 00 00 08 00 00 00 02 00 00 00` 已被
-`bootimg`/DarwinBoot 的解析规则复核通过。payload.json 新增
-`trust_cache_format: "fileset"` 与 `trust_cache_fileset_sha256`。
-
-## 8. 产物与构建
+## 8. 产物与关键值
 
 - `/opt/in2020/boot/boot-refpre.img`：139,321,344 B，
-  md5 `ea2cd53394edd192b87e4956f702a346`，sha256 `50bb89e12b85dcf43d862568bd078b9bd65086b15871e4263e98e34c83bef7b8`。
-- boot.json：image_sha256 `50bb89e12b85dcf43d862568bd078b9bd65086b15871e4263e98e34c83bef7b8`、fd_sha256
-  `e0f943ca17754a3ad96716ce7dd35b9e7a778accff109125cef2b71846bafee4`、kernel_sha256 `1583af10f424ec3d881c001952bf8630f20326731fc834473b70b358f981b377`、
-  ramdisk_address `0x2400000`、dtb_address `0x1f00000`、
-  size_mib `128`、header_version 2、shim_bytes 112、`reproducible=true`。
-- 新 FD：4,194,304 B，sha256 `e0f943ca17754a3ad96716ce7dd35b9e7a778accff109125cef2b71846bafee4`；
-  内层 FV 2,777,096 B / 55 FFS。
-- payload.json：kernel_sha256 `5041a6d1e421f7c3aa45f86ad07efafa6d3e558f28fa1e3e3409f09ae8f5beba`、
-  adt_sha256 `930f1dc9dc8dc60dcb1bf307b76bb6a3769e87b1ba5d0756ff2983d1a696cdee`、trust_cache_sha256
-  `df0f60fd05b7c312ad0fddb5c85d8adf97b487e8500518337bc4cbde3ca73ea7`、trust_cache_fileset_sha256
-  `96f873df1f5b6b39dbc15d23f8ac04585f7c8c7fce687e80c0ff458951737edb`、data_ramdisk_sha256
+  md5 `30132e08fd7c86acda085eebebe23af1`，sha256 `c5196a75a71ac87a50c41d5f4c6ea8c76ec1d98b8edf0b4d54beaf01578f08e8`。
+- FD：4,194,304 B，sha256 `b5ed8475c4d324e13a8a805d8725285a61eb54c57be567cf8c4f1c081b2c7b4b`；内层 FV
+  2756616 B / 55 FFS。
+- boot.json：kernel_sha256 `9825030abbb2d54860d83af81cd97c8eedb5b8cec9850aef9c1977e8dfc3e25b`、fd_sha256
+  `b5ed8475c4d324e13a8a805d8725285a61eb54c57be567cf8c4f1c081b2c7b4b`、ramdisk_address `0x2400000`、
+  dtb_address `0x1f00000`、size_mib `128`、
+  header_version 2、shim_bytes 112、`reproducible=true`（提交后重出）。
+- payload.json：kernel `5041a6d1e421f7c3aa45f86ad07efafa6d3e558f28fa1e3e3409f09ae8f5beba`、adt `930f1dc9dc8dc60dcb1bf307b76bb6a3769e87b1ba5d0756ff2983d1a696cdee`、
+  trust_cache `df0f60fd05b7c312ad0fddb5c85d8adf97b487e8500518337bc4cbde3ca73ea7` → fileset
+  `96f873df1f5b6b39dbc15d23f8ac04585f7c8c7fce687e80c0ff458951737edb`、data_ramdisk
   `58456fb4fa80aacc64234a26f26d7608f8e6e3efa6961d181ef0ac3c1ddb1663`、payload_sha256 `b21a0a74cf87136696dba0c0dcafc4a559b74fbeda39fd0a184abf93e56c14dc`。
-- 构建命令见 `os-profiles/ios-16.5-20F66/PAYLOAD-INPUTS.md` 第 3–8 步；
-  本轮 FD 用 `build_plain.sh`（RELEASE_CLANGPDB，`-D FD_BASE=0x9E400000
-  -D FD_SIZE=0x400000`），payload 用 66,265 B 静态 trust cache，bootimg 用
-  `data/partitions/fdt.dtb`。
 
-## 9. 代码改动
+## 9. 本轮改动
 
 | 仓库 | 文件 | 改动 |
 | --- | --- | --- |
-| core `/opt/UniXNU` | `scripts/unixnu/payload.py` | `fileset_trustcache()`：IMG4 解包 + fileset 包装；报告字段 |
-| core | `drivers/DarwinBoot` | 子模块本地 +199/-18 撤回（无提交，父仓 gitlink 不变） |
+| DarwinBoot 子模块 | `DarwinBootPkg/Driver/DarwinBoot.c` | 换成 10-27 sheng 参考源码（本地提交 `dfac28a`） |
+| core `/opt/UniXNU` | `scripts/unixnu/payload.py` | trust cache IMG4 解包 + fileset 包装 |
 | core | `profiles/os/ios-16.5-20F66/REFERENCE-ADOPTION.md` | 本记录 |
-| uefi `/opt/in2020/uefi-instantnoodlep` | `Platforms/OnePlus/instantnoodlepPkg/Library/MemoryMapLib/MemoryMapLib.c` | DDR 表换参考 33 条；DXE Heap 8 MiB；删 Kernel/第二 DXE Heap 等 |
-| device `/opt/in2020/UniXNU-instantnoodlep` | `board.toml` | `owned_memory_size = 0x100000000` + 注释 |
-| device | `porting.toml` | configuration findings/evidence、packaging/boot-refpre 记录 |
+| uefi | `Platforms/OnePlus/instantnoodlepPkg/Library/MemoryMapLib/MemoryMapLib.c` | 换成 10-27 参考源码（46 条） |
+| device | `board.toml` | `owned_memory_size = 0x100000000` |
+| device | `porting.toml`、`os-profiles/.../REFERENCE-ADOPTION.md` | 配置/打包记录与产物哈希 |
 
 ## 10. 遗留
 
-- 参考 DarwinBoot 的字节级一致未达成（见 §3）：参考 22,016 B vs 上游 HEAD
-  40,960 B，差异是上游 11 月后的新特性，且 HEAD 与当前 loader app ABI 匹配。
-  若要“连驱动二进制都完全参考”，需要同时回退 app 或拿到确切提交。
-- 参考是 `PackedRAMDisk`，我们是 dense `RAMDisk`；ADT 槽位等价，但 packed
-  展开路径未启用（`packed_data_ramdisk=false`）。
-- 未上机：`hardware_tested=false`；4 GiB 窗口能否在硬件上成功分配，取决于
-  `RAM Bank 3` 的 conventional run 是否真的完整（本表按参考值）。
-- 本轮新增了“参考 DDR 表 + 设备 MMIO”的混合；若硬件在早期 PEI/DXE 报
-  `SEC Heap`/`FV Region` 缺失，需要在下一轮补回对应 HOB（参考固件不需要）。
+- 参考 PE 比 pinned sheng 源码多 RootPolicies/arm64e 侧车（text +1,536 /
+  data +0x14）。该特性在本 payload 和参考 payload 都没启用（两边 ADT 都无
+  `RootPolicies` 占位符），属于死代码；若下一步要用 root policy，需要把
+  `3c75734` 的侧车实现回植到 sheng 源码后再重测。
+- 参考 PE 的字节级一致未达成：参考是“sheng 源码 + RootPolicies 特性”的稍后版本，
+  公开历史没有该组合；没有为了凑哈希去动构建配置。
+- 未上机：4 GiB 窗口能否在 `RAM Bank 3` 成功 `AllocatePages` 仍需实机确认；
+  `hardware_tested=false`。
 
-## 附录 A：参考内层 FV 的 39 个 FFS（GUID/type/FFS 大小/PE 大小/PE sha256/UI 名）
+## 附录 A：参考内层 FV 的 39 个 FFS（GUID/type/FFS/PE/PE sha256/UI 名）
 
 | # | offset | GUID | type | FFS | PE | PE sha256 | name |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -293,7 +267,7 @@ payload 内文件头 `01 00 00 00 08 00 00 00 02 00 00 00` 已被
 | 38 | 0xc3c58 | 4c6e0267-c77d-410d-8100-1495911a989d | 07 | 3666 | 3584 | `efe28f03b77f6bf3b7ceebee6b16a281ea64fa5c288c87582cac25d9f916b301` | MetronomeDx� |
 | 39 | 0xc4ab0 | 6d33944a-ec75-4855-a54d-809c75241f6c | 07 | 346766 | 346624 | `6122b187091f0911cd92811f55d90d7bb49a1796a4b242326630b511331a65aa` | BdsDx� |
 
-## 附录 B：本轮 FV 的 55 个 FFS 中，参考没有的 16 个
+## 附录 B：本轮 FV 中参考没有的 16 个 FFS
 
 AcpiTable�
 AdvancedLogDx�
