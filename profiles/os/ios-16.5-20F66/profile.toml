@@ -73,12 +73,13 @@
 
 ["payload"."runtime"]
 # First-install Data seed. Fields follow docs/reference/configuration.md
-# [payload.runtime] and docs/porting/macos.md: the iOS seed script is
-# scripts/make-data-seed.py; the userdata partition is ~100.6 GiB, so data_gib
-# stays at 100 or less. The GPU addon is deferred for the first boot.
-# No data_seed_tool: --init-data builds the seed from the mounted OS image, as
-# the iPadOS 27 CI flow does. An existing installation still reuses its saved
-# seed with --data-ramdisk.
+# First-install Data seed. Fields follow docs/reference/configuration.md
+# [payload.runtime]: the delivered seed is 8 GiB (the userdata partition is
+# ~100.6 GiB, so it fits with room for the installation). The runtime stage binds
+# CONFIG_XNU_OWNER_DATA_VOLUME_UUID from the seed before the kernel build.
+# No data_seed_tool: --init-data builds the seed through the runtime builder
+# (scripts/build-boot-runtime.py), as the iPadOS 27 CI flow does; an existing
+# installation still reuses its saved seed with --data-ramdisk.
 "target" = "ios16"
 "build" = "20F66"
 "data_gib" = 8
