@@ -16,7 +16,7 @@ from pathlib import Path
 from . import boot_template
 from .config import load_toml
 from . import ramdisk as ramdisk_codec
-from .util import Error, log, run, sha256_file, tool
+from .util import Error, git, log, run, sha256_file, tool
 
 DEFAULTS = {'header_version': 0, 'base': 0, 'kernel_offset': 0x8000, 'tags_offset': 0x1e00000, 'pagesize': 4096}
 MKBOOTIMG_FLAGS = ('base', 'kernel_offset', 'tags_offset', 'pagesize', 'header_version', 'os_version',
@@ -185,6 +185,10 @@ def build(ctx, uefi, fd, dtb, ramdisk=None, output=None):
     report.update(image_sha256=sha256_file(out), image_bytes=out.stat().st_size, fd_sha256=sha256_file(fd),
                   dtb_sha256=hashlib.sha256(tree).hexdigest(), shim_bytes=len(shim), hardware_tested=False,
                   compatibility=compatibility, selected_fd_sha256=hashlib.sha256(firmware).hexdigest())
+    # A dirty build checkout (uncommitted tracked files or submodule content) is a
+    # local-only image: record that here instead of letting boot.json imply the
+    # committed sources reproduce it.
+    report.update(source_state(ctx.root))
     # The payload volume size is a [payload] setting; recording it next to the
     # ramdisk/dtb addresses lets boot.json alone show whether the packed ramdisk
     # was meant to fit the header window.
@@ -194,6 +198,19 @@ def build(ctx, uefi, fd, dtb, ramdisk=None, output=None):
     (out.parent / 'boot.json').write_text(json.dumps(report, indent=2) + '\n')
     log(f'bootimg: {out} ({out.stat().st_size} bytes)')
     return out
+
+
+def source_state(root):
+    """Whether the image came from committed sources, and what differs in the checkout."""
+    try:
+        status = git(str(root), 'status', '--porcelain', '--untracked-files=no')
+    except Error:
+        return {'reproducible': None, 'reproducible_reason': 'the build checkout is not a git repository'}
+    dirty = [line.strip() for line in status.splitlines() if line.strip()]
+    if not dirty:
+        return {'reproducible': True, 'reproducible_reason': None}
+    return {'reproducible': False,
+            'reproducible_reason': 'uncommitted changes in the build checkout: ' + '; '.join(dirty)}
 
 
 def verify(path, combined, tree, ramdisk_path, image, compression='gzip', dtb_in_header=False):

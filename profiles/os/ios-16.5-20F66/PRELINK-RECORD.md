@@ -30,12 +30,17 @@ it removes no executable; every remaining entry is present in `_PrelinkInfoDicti
 
 For bring-up `com.apple.driver.AppleMobileFileIntegrity` is also left out of the explicit
 roots (the reference 10-27 board removes it because AMFI panics with "AMFI: No PMGR?"
-until a PMGR provider exists), leaving 29 roots. That omission does not remove AMFI from
-the emitted closure: `plan()` pulls it back through `IOHIDFamily`/`sandbox`/
-`IOMobileGraphicsFamily` `OSBundleLibraries`, and the MH_EXECUTE prelink path has no
-leading-`!` exclusion (`fileset_emit.py` only). The boot argument
-`amfi_get_out_of_my_way=1` is the documented diagnostic switch; restore the root once the
-board has a PMGR provider.
+until a PMGR provider exists), leaving 29 roots.
+
+**Decision (2026-12-10): accept the emitted closure as it is.** 显式 roots 已去 AMFI，
+但闭包被 IOHIDFamily/sandbox 的 OSBundleLibraries 拉回（30 components、0 codeless 是
+真实闭包结果）；真正移出需改 XnuPrelink 闭包排除（MH_EXECUTE 不支持前导 `!`，只有
+`fileset_emit.py`）；出现 AMFI/PMGR panic 再动。In code terms: `plan()` pulls AMFI back
+through `IOHIDFamily`/`sandbox`/`IOMobileGraphicsFamily` `OSBundleLibraries`, and the
+MH_EXECUTE prelink path has no leading-`!` exclusion (`fileset_emit.py` only), so
+`kits/XnuPrelink` is deliberately left unchanged. The boot argument
+`amfi_get_out_of_my_way=1` is the documented diagnostic switch; restore the explicit root
+once the board has a PMGR provider.
 
 The prelink planner is the ABI audit: `plan()` reads `_PrelinkInfoDictionary`, follows
 each root's `OSBundleLibraries` closure, treats `OSKernelResource` entries (the
