@@ -27,6 +27,59 @@ EPOCH = 315532800   # 1980-01-01, the first FAT timestamp; keeps the volume repr
 SEED_SOURCE = 'local build input (--unique-chip-id, UNIXNU_UNIQUE_CHIP_ID or unixnu.local.toml), not committed'
 
 
+def _img4_octet_string(data):
+    """The single OCTET STRING inside an IMG4/IM4P DER SEQUENCE (the signed payload)."""
+    if not data or data[0] != 0x30:
+        return None
+
+    def length(offset):
+        first = data[offset]
+        offset += 1
+        if first & 0x80:
+            count = first & 0x7f
+            if count == 0 or count > 4 or offset + count > len(data):
+                raise Error('malformed IMG4 length')
+            return int.from_bytes(data[offset:offset + count], 'big'), offset + count
+        return first, offset
+
+    total, offset = length(1)
+    end = offset + total
+    if end > len(data):
+        raise Error('truncated IMG4')
+    while offset < end:
+        tag = data[offset]
+        size, body = length(offset + 1)
+        if body + size > end:
+            raise Error('truncated IMG4 element')
+        if tag == 0x04:
+            return data[body:body + size]
+        offset = body + size
+    return None
+
+
+def fileset_trustcache(data):
+    """Convert the IPSW trust-cache sidecar to the container DarwinBoot validates.
+
+    ValidTrustCaches expects the reference fileset layout: a u32 cache count, a u32
+    offset per cache, then each cache as version 2, uuid[16], a u32 entry count and
+    that many 24-byte entries sorted by hash. The IPSW member is an IMG4/IM4P
+    wrapper around exactly one Apple v2 cache, so unwrap the IMG4 and wrap the v2
+    blob as the single cache at offset 8.
+    """
+    inner = _img4_octet_string(data) or data
+    if len(inner) < 24 or int.from_bytes(inner[0:4], 'little') != 2:
+        raise Error('trust cache is neither an IMG4-wrapped nor a raw Apple v2 cache')
+    entries = int.from_bytes(inner[20:24], 'little')
+    if entries == 0 or len(inner) != 24 + entries * 24:
+        raise Error(f'trust cache v2 entry count {entries} does not match {len(inner)} bytes')
+    for index in range(entries - 1):
+        left = inner[24 + index * 24:44 + index * 24]
+        right = inner[24 + (index + 1) * 24:44 + (index + 1) * 24]
+        if left >= right:
+            raise Error(f'trust cache entries are not sorted at index {index}')
+    return (1).to_bytes(4, 'little') + (8).to_bytes(4, 'little') + inner, len(inner)
+
+
 def seed_record(ctx, seed):
     """The platform seed as the build records know it: the ADT value and where it came from."""
     if not seed:
@@ -222,8 +275,14 @@ def build(ctx, kernel=None):
             boot_args = ' '.join([line, *spec.get('install', {}).get('confirm_args', [])])
             run(['python3', ctx.tree / 'scripts/seal-source-crypto-kernel.py', payloads / 'kernel.macho', '--kernel-args', boot_args],
                 cwd=ctx.tree, env=dict(os.environ, **kernel_step.version_env({}, ctx)), log_file=ctx.logs / 'payload-seal.log')
+    trust_fileset_sha = None
     if trust:
-        shutil.copyfile(trust, payloads / 'kernel.macho.trustcache')
+        source_trust = trust.read_bytes()
+        converted, inner_bytes = fileset_trustcache(source_trust)
+        (payloads / 'kernel.macho.trustcache').write_bytes(converted)
+        trust_fileset_sha = hashlib.sha256(converted).hexdigest()
+        log(f'trust cache: {len(source_trust)} B source -> {len(converted)} B fileset '
+            f'({inner_bytes} B Apple v2 cache), sha256 {trust_fileset_sha[:16]}')
     if addon:
         shutil.copyfile(addon, payloads / 'kernel.macho.gpuaddon')
     if policies:
@@ -297,7 +356,10 @@ def build(ctx, kernel=None):
     data_report = {**seed_record(ctx, seed), 'size_mib': size,
                    'kernel_sha256': sha256_file(kernel), 'payload_kernel_sha256': sha256_file(payloads / 'kernel.macho'),
                    'adt_sha256': sha256_file(payloads / 'kernel.macho.adt'), 'kernel_args': line,
-                   'trust_cache_sha256': sha256_file(trust) if trust else None, 'gpu_addon_sha256': sha256_file(addon) if addon else None,
+                   'trust_cache_sha256': sha256_file(trust) if trust else None,
+                   'trust_cache_fileset_sha256': trust_fileset_sha,
+                   'trust_cache_format': 'fileset' if trust else None,
+                   'gpu_addon_sha256': sha256_file(addon) if addon else None,
                    'data_ramdisk_sha256': sha256_file(data) if data else None, 'skip_setup': bool(getattr(args, 'skip_setup', False)), 'panic_screen': bool(spec.get('panic_screen')),
                    'payload_sha256': sha256_file(image), 'payload_bytes': image.stat().st_size, 'hardware_tested': False}
     report.write_text(json.dumps(data_report, indent=2) + '\n')
