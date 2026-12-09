@@ -45,9 +45,21 @@
 #                .unstripped.noctf in this train and its raw kernel carries no CTF.
 #  slide        - native __PRELINK_TEXT va (0xfffffff004004000, ARM64_PLKSEG_ADDR)
 #                minus original __PRELINK_TEXT va (0xfffffff004dd0000) = -0xdcc000.
-#  roots        - the reference iPadOS 17.7.11 boot-critical set, all 31 entries
-#                present in this kernelcache; the emitter pulls OSBundleLibraries
-#                and treats OSKernelResource entries as kernel interfaces.
+#  roots        - the iOS 16.5 (20F66) boot-critical set, read from the official
+#                16.5 port (UniXNU-NX769J os-profiles/ios-16.5-20F66 and
+#                docs/devices/nx769j-xwsjjctz.md) and verified entry by entry
+#                against this kernelcache's __PRELINK_INFO: all listed bundles are
+#                present. That list is the 17.7.11 set without
+#                com.apple.iokit.IOHIDEventDriver, which is a codeless personality
+#                container in this kernelcache (no CFBundleExecutable), so dropping
+#                it removes no executable. AppleMobileFileIntegrity is left out of
+#                the roots for bring-up: the reference 10-27 profile reports AMFI
+#                panics with "AMFI: No PMGR?" until a PMGR provider exists, and it
+#                must be restored then. plan() still pulls AMFI back through
+#                IOHIDFamily/sandbox OSBundleLibraries, and the MH_EXECUTE prelink
+#                path has no leading-"!" exclusion (only kits/XnuPrelink/
+#                fileset_emit.py does), so the emitted closure keeps it;
+#                amfi_get_out_of_my_way=1 is the documented diagnostic switch.
 #  early_security_init intentionally unset: the AMFI kext carries 0 symbols and the
 #                kmod start is (kmod_info*, void*) rather than the void(void) hook;
 #                identifying it is a reversing task, so the pre-lockdown call is
@@ -60,7 +72,37 @@
 "kernel" = "build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837.unstripped"
 "kernelcache_sha256" = "e6fa75598f47b5a9460a60913e2ac8e4cd6cd60eb475bb31da65b68ffbcfdad5"
 "slide" = "-0xdcc000"
-"roots" = ["com.apple.AppleFSCompression.AppleFSCompressionTypeZlib", "com.apple.driver.AppleARMPlatform", "com.apple.driver.AppleARMWatchdogTimer", "com.apple.driver.AppleAudioClockLibs", "com.apple.driver.AppleEffaceableStorage", "com.apple.driver.AppleIISController", "com.apple.driver.AppleM2ScalerCSCDriver", "com.apple.driver.AppleMobileFileIntegrity", "com.apple.driver.ApplePMGR", "com.apple.driver.IODARTFamily", "com.apple.filesystems.apfs", "com.apple.iokit.CoreAnalyticsFamily", "com.apple.iokit.IOAVFamily", "com.apple.iokit.IOAudio2Family", "com.apple.iokit.IOCECFamily", "com.apple.iokit.IOCryptoAcceleratorFamily", "com.apple.iokit.IOGPUFamily", "com.apple.iokit.IOHDCPFamily", "com.apple.iokit.IOMobileGraphicsFamily", "com.apple.iokit.IOReportFamily", "com.apple.iokit.IOSlowAdaptiveClockingFamily", "com.apple.iokit.IOStorageFamily", "com.apple.iokit.IOSurface", "com.apple.kec.Libm", "com.apple.kec.corecrypto", "com.apple.kext.AppleMatch", "com.apple.kext.CoreTrust", "com.apple.security.AppleImage4", "com.apple.security.sandbox", "com.apple.iokit.IOHIDFamily", "com.apple.iokit.IOHIDEventDriver"]
+"roots" = [
+  "com.apple.AppleFSCompression.AppleFSCompressionTypeZlib",
+  "com.apple.driver.AppleARMPlatform",
+  "com.apple.driver.AppleARMWatchdogTimer",
+  "com.apple.driver.AppleAudioClockLibs",
+  "com.apple.driver.AppleEffaceableStorage",
+  "com.apple.driver.AppleIISController",
+  "com.apple.driver.AppleM2ScalerCSCDriver",
+  "com.apple.driver.ApplePMGR",
+  "com.apple.driver.IODARTFamily",
+  "com.apple.filesystems.apfs",
+  "com.apple.iokit.CoreAnalyticsFamily",
+  "com.apple.iokit.IOAVFamily",
+  "com.apple.iokit.IOAudio2Family",
+  "com.apple.iokit.IOCECFamily",
+  "com.apple.iokit.IOCryptoAcceleratorFamily",
+  "com.apple.iokit.IOGPUFamily",
+  "com.apple.iokit.IOHDCPFamily",
+  "com.apple.iokit.IOHIDFamily",
+  "com.apple.iokit.IOMobileGraphicsFamily",
+  "com.apple.iokit.IOReportFamily",
+  "com.apple.iokit.IOSlowAdaptiveClockingFamily",
+  "com.apple.iokit.IOStorageFamily",
+  "com.apple.iokit.IOSurface",
+  "com.apple.kec.Libm",
+  "com.apple.kec.corecrypto",
+  "com.apple.kext.AppleMatch",
+  "com.apple.kext.CoreTrust",
+  "com.apple.security.AppleImage4",
+  "com.apple.security.sandbox",
+]
 
 ["payload"]
 "text_fixups" = []

@@ -11,7 +11,7 @@ The kernel it prelinks is the source-built native kernel from `PATCH-TRIAGE.md`.
 | Kernelcache | `/opt/UniXNU/out/ipsw/20F66/kernelcache.decompressed` | IPSW `KernelCache` IM4P, LZFSE, arm64 slice; sha256 `e6fa75598f47b5a9460a60913e2ac8e4cd6cd60eb475bb31da65b68ffbcfdad5` (matches the profile pin) |
 | `__PRELINK_INFO.__info` | va `0xfffffff007bb8000`, file offset `0x2d60000`, size `0x328000` | kernelcache segment table |
 | Slide | `-0xdcc000` | native `__PRELINK_TEXT` va `0xfffffff004004000` (`ARM64_PLKSEG_ADDR`) minus original `__PRELINK_TEXT` va `0xfffffff004dd0000` |
-| Roots | 31 reference boot-critical bundle ids, all present | reference iPadOS 17.7.11 profile set, verified against this kernelcache's `_PrelinkInfoDictionary` |
+| Roots | 29 explicit roots (30 executable components after the AMFI dependency closure) | iOS 16.5 boot-critical list from the official 16.5 port (`docs/devices/nx769j-xwsjjctz.md`), verified entry by entry against this kernelcache's `_PrelinkInfoDictionary`; see Roots selection |
 | Early security initializer | unset (see below) | contract in `kits/XnuPrelink/patches/xnu-10063.141.1-security-init.patch` |
 | Prelink patches | `xnu-10063.141.1-security-init.patch`, `xnu-10063.141.1-sparse-index.patch` | `kits/XnuPrelink/patches/`; both apply unchanged to xnu-8796 and are now in the 8796 series |
 
@@ -21,19 +21,34 @@ coalesced segment VAs to `original + slide`, so the value is measured from the t
 
 ## Roots selection
 
-The reference boot-critical set is the semantic starting point. The prelink planner is the
-ABI audit: `plan()` reads `_PrelinkInfoDictionary`, follows each root's `OSBundleLibraries`
-closure, treats `OSKernelResource` entries (the `com.apple.kpi.*` records) as kernel
-interfaces, rejects an undeclared pointer dependency, and rejects a missing root. On this
-kernelcache that closure validates as:
+The iOS 16.5 (20F66) boot-critical set is the semantic starting point, not the iPadOS
+17.7.11 list: the official 16.5 port (UniXNU-NX769J `os-profiles/ios-16.5-20F66/profile.toml`,
+summarised in `docs/devices/nx769j-xwsjjctz.md`) keeps the same set without
+`com.apple.iokit.IOHIDEventDriver`. That bundle is a codeless personality container in
+this kernelcache (no `CFBundleExecutable`, no `_PrelinkExecutableLoadAddr`), so dropping
+it removes no executable; every remaining entry is present in `_PrelinkInfoDictionary`.
+
+For bring-up `com.apple.driver.AppleMobileFileIntegrity` is also left out of the explicit
+roots (the reference 10-27 board removes it because AMFI panics with "AMFI: No PMGR?"
+until a PMGR provider exists), leaving 29 roots. That omission does not remove AMFI from
+the emitted closure: `plan()` pulls it back through `IOHIDFamily`/`sandbox`/
+`IOMobileGraphicsFamily` `OSBundleLibraries`, and the MH_EXECUTE prelink path has no
+leading-`!` exclusion (`fileset_emit.py` only). The boot argument
+`amfi_get_out_of_my_way=1` is the documented diagnostic switch; restore the root once the
+board has a PMGR provider.
+
+The prelink planner is the ABI audit: `plan()` reads `_PrelinkInfoDictionary`, follows
+each root's `OSBundleLibraries` closure, treats `OSKernelResource` entries (the
+`com.apple.kpi.*` records) as kernel interfaces, rejects an undeclared pointer
+dependency, and rejects a missing root. On this kernelcache that closure validates as:
 
 - 30 executable components,
 - 7 kernel interfaces (`com.apple.kpi.{bsd,dsep,iokit,libkern,mach,private,unsupported}`),
+- 0 codeless components,
 - 65,319 pointer bindings, 235,530 PC-relative encodings preserved,
-- 0 missing roots out of the 31 the reference profile pins.
+- 0 missing roots out of the 29 the profile lists.
 
-The resulting list is in `[kernel.prelink] roots`. A codeless root is accepted by the
-planner only when it carries IOKit personalities and no executable fields.
+The resulting list is in `[kernel.prelink] roots`.
 
 ## Early security initializer (unset, by contract)
 
@@ -77,9 +92,10 @@ encoding is not inside a derived ret/prologue range.
 ```
 
 - Output: `out/instantnoodlep/ios-16.5-20F66/instantnoodlep/kernel/kernel.macho`
-- 55,611,392 bytes, Mach-O 64-bit arm64 `MH_EXECUTE`, sha256
-  `aa04059ef3f5c7aa74c660d8ea4dea5ab8d1de1eb89ba6f0c26fc462adb8ca01`
-- `kernel.json`: 30 components, 7 kernel interfaces, `early_security_initializers = {}`,
+- 55,603,200 bytes, Mach-O 64-bit arm64 `MH_EXECUTE`, sha256
+  `5041a6d1e421f7c3aa45f86ad07efafa6d3e558f28fa1e3e3409f09ae8f5beba`
+- `kernel.json`: 30 components, 0 codeless components, 7 kernel interfaces,
+  `early_security_initializers = {}`,
   `slide = -0xdcc000`, `sparse_index` present, `prelink_skipped` absent (the prelink ran;
   only `--skip-prelink` staging sets it true), `source_inputs_modified = false`.
 - Logs: `out/instantnoodlep/ios-16.5-20F66/instantnoodlep/logs/prelink.log` and
