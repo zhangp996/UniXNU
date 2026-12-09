@@ -1,0 +1,13 @@
+diff --git a/osfmk/arm64/machine_routines.c b/osfmk/arm64/machine_routines.c
+index e76e7e7..432f777 100644
+--- a/osfmk/arm64/machine_routines.c
++++ b/osfmk/arm64/machine_routines.c
+@@ -2782,3 +2782,8 @@ ml_get_backtrace_pc(struct arm_saved_state *state)
+ 
+ 	return get_saved_state_pc(state);
+ }
++
++/* UniXNU's ArmCpu publishes its PSCI platform-sleep entry through this pointer.
++ * A board kernel without platform sleep leaves it NULL; the driver also requires
++ * the platform-sleep boot argument and a PSCI conduit before it assigns it. */
++void (*arm64_platform_sleep_hook)(boolean_t boot_cpu) = NULL;

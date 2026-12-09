@@ -128,6 +128,45 @@ index 6ae9b6b..72c922b 100644
  	struct vnode_attr attr, va, *vap = &va;
  	int len, nlen, rem, xfer, error, attrerr, gotfh, gotattr;
  	int siz, dircount, maxcount, fullsiz, eofflag, dirlen, nentries, isdotdot;
+diff --git a/bsd/pthread/pthread_shims.c b/bsd/pthread/pthread_shims.c
+index 84e350b..13e376f 100644
+--- a/bsd/pthread/pthread_shims.c
++++ b/bsd/pthread/pthread_shims.c
+@@ -516,6 +516,14 @@ old_proc_get_pthread_jit_allowlist(struct proc *t)
+ 	return proc_get_pthread_jit_allowlist(t, &unused_late);
+ }
+ 
++static bool
++proc_get_jit_entitled(struct proc *t __unused)
++{
++	/* xnu-8796's pmap_get_jit_entitled() always reports false; the 10063 libpthread
++	 * asks for the entitlement, so keep the slot and give the same answer. */
++	return false;
++}
++
+ /*
+  * The callbacks structure (defined in pthread_shims.h) contains a collection
+  * of kernel functions that were not deemed sensible to expose as a KPI to all
+@@ -540,6 +548,7 @@ static const struct pthread_callbacks_s pthread_callbacks = {
+ 	.proc_get_register = proc_get_register,
+ 	.proc_set_register = proc_set_register,
+ 	.proc_get_pthread_jit_allowlist = old_proc_get_pthread_jit_allowlist,
++	.proc_get_jit_entitled = proc_get_jit_entitled,
+ 	.proc_get_pthread_jit_allowlist2 = proc_get_pthread_jit_allowlist,
+ 
+ 	/* kernel IPI interfaces */
+diff --git a/bsd/sys/pthread_shims.h b/bsd/sys/pthread_shims.h
+index d62b435..9ddda4b 100644
+--- a/bsd/sys/pthread_shims.h
++++ b/bsd/sys/pthread_shims.h
+@@ -162,6 +162,7 @@ typedef const struct pthread_callbacks_s {
+ 	void (*thread_deallocate_safe)(thread_t);
+ 	/* reclaimable after rdar://81291169 */
+ 	bool (*proc_get_pthread_jit_allowlist)(struct proc *t);
++	bool (*proc_get_jit_entitled)(struct proc *t);
+ 	void (*proc_set_dispatchqueue_offset)(struct proc *t, uint64_t offset);
+ 	bool (*proc_get_pthread_jit_allowlist2)(struct proc *t, bool *late_out);
+ 	void *__unused_was_proc_get_wqinitingptr;
 diff --git a/bsd/sys/uio_internal.h b/bsd/sys/uio_internal.h
 index 74a2036..befc76c 100644
 --- a/bsd/sys/uio_internal.h
@@ -421,6 +460,37 @@ index a494a52..4241b3b 100644
 +#endif
 +
  #endif /* _OS_ALLOC_UTIL_H */
+diff --git a/makedefs/MakeInc.rule b/makedefs/MakeInc.rule
+index 59e4063..2ed1715 100644
+--- a/makedefs/MakeInc.rule
++++ b/makedefs/MakeInc.rule
+@@ -392,7 +392,7 @@ do_exporthdrs_md: $(EXPORT_MD_GEN_INC_FILES)  $(EXPORT_MD_INC_FILES)
+ #
+ 
+ S_RULE_0=@$(LOG_AS) "$@"
+-S_RULE_1A=$(_v)${S_KCC} -c ${SFLAGS} -MD -MF $(@:o=d) -MP ${$@_SFLAGS_ADD} ${INCFLAGS} ${$@_INCFLAGS}
++S_RULE_1A=$(_v)${S_KCC} -c ${SFLAGS} -MD -MF $(@:o=d) -MJ $(@:o=o.json) -MP ${$@_SFLAGS_ADD} ${INCFLAGS} ${$@_INCFLAGS}
+ S_RULE_1B=$(<F)
+ S_RULE_2=
+ 
+@@ -400,7 +400,7 @@ S_RULE_2=
+ # Compilation rules to generate .o from .c for normal files
+ #
+ C_RULE_0=@$(LOG_CC) "$@"
+-C_RULE_1A=$(_v)${KCC} -c ${filter-out ${$@_CFLAGS_RM}, ${CFLAGS} ${CWARNFLAGS}} -MD -MF $(@:o=d) -MP ${$@_CFLAGS_ADD} ${$@_CWARNFLAGS_ADD} ${INCFLAGS} ${$@_INCFLAGS}
++C_RULE_1A=$(_v)${KCC} -c ${filter-out ${$@_CFLAGS_RM}, ${CFLAGS} ${CWARNFLAGS}} -MD -MF $(@:o=d) -MJ $(@:o=o.json) -MP ${$@_CFLAGS_ADD} ${$@_CWARNFLAGS_ADD} ${INCFLAGS} ${$@_INCFLAGS}
+ C_RULE_1B=$(<F)
+ C_RULE_2=
+ 
+@@ -424,7 +424,7 @@ C_RULE_4B_D=${C_RULE_4B}
+ #   The config tool slickly changes the last source filename char to 'o'
+ #   for the object filename.
+ P_RULE_0=@$(LOG_CXX) "$@"
+-P_RULE_1A=$(_v)${KC++} -o $@ -c ${CXXFLAGS} ${filter-out ${$@_CFLAGS_RM}, ${CFLAGS} ${CXXWARNFLAGS}} -MD -MF $(@:o=d) -MP ${$@_CFLAGS_ADD} ${$@_CXXWARNFLAGS_ADD} ${INCFLAGS} ${$@_INCFLAGS}
++P_RULE_1A=$(_v)${KC++} -o $@ -c ${CXXFLAGS} ${filter-out ${$@_CFLAGS_RM}, ${CFLAGS} ${CXXWARNFLAGS}} -MD -MF $(@:o=d) -MJ $(@:o=o.json) -MP ${$@_CFLAGS_ADD} ${$@_CXXWARNFLAGS_ADD} ${INCFLAGS} ${$@_INCFLAGS}
+ P_RULE_1B=$(<F)
+ P_RULE_2=
+ 
 diff --git a/osfmk/kern/kalloc.h b/osfmk/kern/kalloc.h
 index dfa89c7..4598015 100644
 --- a/osfmk/kern/kalloc.h

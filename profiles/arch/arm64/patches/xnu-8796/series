@@ -10,6 +10,8 @@
 
 extra/toolchain-clang-trivial-auto-var-init.patch
 extra/clang24-compat.patch
+extra/kpc-from-10063.patch
+extra/arm64-platform-sleep-hook.patch
 rebase/apple-only-cpu-tunables.patch
 ../../../../../patches/xnu/architectural-timer-entry.patch
 ../../../../../patches/xnu/armvirt-platform-personality.patch
@@ -70,4 +72,3 @@ rebase/zzx-pmap-sync-64bit-pa.patch
 #   zzy-native-gpu-addon-mount: optional GPU addon union views; kernel_exec.c is 10063-shaped
 #   zzy-staged-system-apps: optional staged system apps; depends on the GPU addon patch
 #   zzyb-native-cryptex-os-view: optional cryptex OS view; kernel_exec.c is 10063-shaped
-extra/tag-omitted-kpc.patch
