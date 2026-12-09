@@ -68,3 +68,17 @@ at boot. That is a bring-up decision, not a UUID swap.
 `[payload.runtime]` now has `data_gib = 8`, `skip_setup = false`, `enabled` absent (the
 runtime code defaults it to true), `gpu_addon = false`, `data_seed_tool` set. The old
 local seed is still the 100 GiB one; it is replaced when CI's 8 GiB seed arrives.
+
+## E. Decision for the first kernel milestone
+
+The coordinator decided (2026-12-09): keep the Data mount off for this round —
+`CONFIG_XNU_OWNER_BOOT_MANIFEST`, `CONFIG_XNU_OWNER_DATA_MOUNT` and
+`CONFIG_XNU_NATIVE_RAM_BLOCK` stay 0 — because the DarwinBoot handoff is not yet
+working and the first milestone is the kernel entry, without introducing the
+RamBlock / packed-seed wiring as a second variable. The Data mount is a later
+milestone.
+
+The device defconfig now carries a clearly-marked placeholder for
+`CONFIG_XNU_OWNER_DATA_VOLUME_UUID` (`00000000-...`) stating that `bind_seed`
+replaces it before the build; the real value stays in `.config`/`runtime/inputs.json`
+after the runtime stage.
