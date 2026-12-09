@@ -65,11 +65,13 @@
 # [payload.runtime] and docs/porting/macos.md: the iOS seed script is
 # scripts/make-data-seed.py; the userdata partition is ~100.6 GiB, so data_gib
 # stays at 100 or less. The GPU addon is deferred for the first boot.
+# No data_seed_tool: --init-data builds the seed from the mounted OS image, as
+# the iPadOS 27 CI flow does. An existing installation still reuses its saved
+# seed with --data-ramdisk.
 "target" = "ios16"
 "build" = "20F66"
 "data_gib" = 100
 "skip_setup" = false
-"data_seed_tool" = "scripts/make-data-seed.py"
 "gpu_addon" = false
 
 ["adt"]
