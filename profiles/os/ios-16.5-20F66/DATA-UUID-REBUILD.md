@@ -82,3 +82,19 @@ The device defconfig now carries a clearly-marked placeholder for
 `CONFIG_XNU_OWNER_DATA_VOLUME_UUID` (`00000000-...`) stating that `bind_seed`
 replaces it before the build; the real value stays in `.config`/`runtime/inputs.json`
 after the runtime stage.
+
+## F. Result (8 GiB seed bound, Data mount still off)
+
+- Seed `/opt/in2020/payload/data.dbr`: 1,032,320 bytes, sha256
+  `58456fb4fa80aacc64234a26f26d7608f8e6e3efa6961d181ef0ac3c1ddb1663`,
+  APFS volume UUID `EBCC2299-B76F-4E2A-ADE4-0A4D30D5180F`, `data_gib = 8`.
+- Rebuild: deleted `bsd/DEVELOPMENT/kern_exec.o`, ran
+  `./unixnu build kernel --data-ramdisk /opt/in2020/payload/data.dbr` (no `defconfig`);
+  `bind_seed` found `.config` already equal to the seed UUID.
+- Result: `kernel.macho` 55,611,392 bytes, md5 `389fd465a6ccd44a3e26f9c0af117762`,
+  sha256 `fe666c28727f03b550355dfd37f40ce416e2c1a24c6aee67bdbd08e902b55bb8`,
+  `prelink_skipped = false`, slide `-0xdcc000`, 30 components.
+- The UUID is recorded in `.config` line 34 and `runtime/inputs.json`
+  (`data_volume_uuid`). It is deliberately absent from the prelink report `kernel.json`
+  and from the binary: `owner-data-volume.h` stays "Scratch Data IOKit selection disabled"
+  because the Data mount is off for this milestone.
