@@ -165,6 +165,16 @@
 "effective-production-status-ap" = 0
 "certificate-security-mode" = 1
 "effective-security-mode-sep" = 1
+# The 2026-12-10 hardware run of refpre9 (md5 72ff73a0) passed the AppleImage4
+# mix-n-match check with these same properties present, so keep them for the CPU
+# fix image; there is no signed manifest chain, hence the fixed placeholder hashes.
+"mix-n-match-prevention-status" = 0
+
+["adt"."chosen"."bytes"]
+"boot-manifest-hash" = "a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5"
+
+["adt"."manifest_properties"."bytes"]
+"BNCH" = "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
 
 ["adt"."product"]
 

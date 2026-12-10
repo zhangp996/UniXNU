@@ -409,7 +409,7 @@ def generate(dtb, config, *, unique_chip_id=None, data=False, trust=False, addon
             raise Error(f'{entry.name}: CPU affinity must fit a u32')
         properties = [('reg', struct.pack('<I', values[0][0])),
                       ('state', b'running\0' if not cpu_nodes else b'waiting\0'), ('device_type', b'cpu\0'),
-                      ('compatible', entry.properties['compatible']),
+                      ('compatible', entry.properties.get('unixnu,adt-compatible', entry.properties['compatible'])),
                       ('timebase-frequency', struct.pack('<I', cpus.scalar('timebase-frequency')))]
         if 'unixnu,cluster-type' in entry.properties:
             # XNU reads the cluster type as an integer character: 'E' or 'P'.

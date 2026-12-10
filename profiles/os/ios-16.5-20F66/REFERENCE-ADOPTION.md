@@ -703,3 +703,62 @@ OSKext::loadKextWithIdentifier/load/start`（装载 `com.apple.security.AppleIma
 - 备选：上一版 `boot-refpre9.img`（md5 `72ff73a0…`）是“五个 u32 + 试探性
   mix-n-match/BNCH”的超集；若 refpre10 仍报 mix-n-match，可直接刷它对比，
   或在 refpre10 基础上把 BNCH/mix-n-match-prevention-status 加回。
+
+## 附录 L：AppleARMCPU 的 CPU 配置 panic 与 boot-refpre10（2026-12-10）
+
+### frames 符号化
+
+| frame | 符号 / 模块 |
+| --- | --- |
+| 0xFFFFFFF004861CB0 | `com.apple.driver.AppleARMPlatform`（预链接组件，符号表无该 kext 函数名） |
+| 0xFFFFFFF00482DA4C | `com.apple.driver.AppleARMPlatform` |
+| 0xFFFFFFF0078CB1CC | `IOService::startCandidate(OSService*)+0x1b4` |
+| 0xFFFFFFF0078CAA68 | `IOService::probeCandidates(OSOrderedSet*)+0xb40` |
+| 0xFFFFFFF0078C4848 | `IOService::doServiceMatch(unsigned int)+0x2dc` |
+| 0xFFFFFFF0078CCD88 | `_IOConfigThread::main(void*, int)+0x1d8` |
+| 0xFFFFFFF0073FC4A0 | `Call_continuation+0x40`（栈底续接跳板） |
+
+调用链：`_IOConfigThread::main → IOService::doServiceMatch → probeCandidates →
+startCandidate` → AppleARMPlatform/AppleARMCPU 的 start；panic 文案里的
+`AppleARMCPU.cpp:111` 是该 kext 对 `/cpus` 的校验。panic 消息附近的字符串还列出
+`reg-private`、`l2-access-penalty`、`cluster-type`、`l2-cache-id`、`l3-cache-id`、
+`l2-cache-size`、`l3-cache-size`、`no-aic-ipi-required`、`function-*` 和
+`fromPath /cpus`。
+
+### /cpus 子树对比（参考 payload ADT vs 我们）
+
+参考（`/tmp/refpay/adt.bin`）与修复前（refpre9/refpre10 policy ADT）都是 8 个
+节点、每节点 6 个属性（name + 5），结构一致：
+
+| 属性 | 参考 | 我们（修复前） | 我们（refpre10） |
+| --- | --- | --- | --- |
+| cpu0-3 reg | 0x0/0x100/0x200/0x300 | 同 | 同 |
+| cpu4-7 reg | 0x400/0x500/0x600/0x700 | 同 | 同 |
+| state | cpu0 running，其余 waiting | 同 | 同 |
+| device_type | cpu | cpu | cpu |
+| compatible | cpu0-3 `arm,cortex-a55`；cpu4-7 `arm,cortex-a77` | 8×`qcom,kryo` | 与参考一致（4×A55 + 4×A77） |
+| timebase-frequency | 0x124f800（19.2 MHz） | 同 | 同 |
+| cluster-type / cpu-impl-reg / override-props / l2-cache-* / reg-private | **参考 payload ADT 里都没有** | 没有 | 没有（不臆造） |
+
+参考 `/cpus` 节点本身只有 name；没有 `/cpus/timebase-frequency` 或
+`#address-cells`。`/arm-io` 方面：参考有子节点 `intc`，我们之前为空；本轮把
+GIC 导出为 `/arm-io/intc`（compatible `arm,gic-v3`、reg 0x17a00000/64KiB +
+0x17a60000/1MiB、interrupt-controller、#interrupt-cells=3、interrupts、
+interrupt-parent、phandle），与参考的“有 intc”对齐。参考 `/arm-io` 也没有其它
+CPU 相关子节点。
+
+### 修复
+
+- SM8250 是 Kryo 585：4×Cortex-A55（cpu0-3）+ 4×Cortex-A77（cpu4-7，其中
+  cpu7 为 prime）；这与参考 ADT 的 4×A55 + 4×A77 一致，也与我们
+  `sm8250.dtsi` 的注释相符。修复只改 ADT 的 CPU 描述：在设备 DTS 用
+  `&cpuN { unixnu,adt-compatible = "arm,cortex-a55|a77"; }` 标注，生成器优先用
+  该属性写 ADT 的 `compatible`；硬件 DTB 仍保留 `qcom,kryo` 给 OS。
+- 同时把 GIC 以 `unixnu,adt-name = "intc"` 导出到 `/arm-io`。
+- 保留实机已验证的 Image4 policy（refpre9 72ff73a0 的五个 u32 +
+  mix-n-match-prevention-status + boot-manifest-hash + BNCH），panic 屏幕保留；
+  本版 `boot-refpre10` 因此取代之前 policy-only 的 bc51de7e。
+- ADT 实测：cpu0-3 `compatible=arm,cortex-a55`、cpu4-7 `arm,cortex-a77`，
+  reg/state/timebase 与参考一致；`/arm-io/intc` 已出现；policy 属性齐全。
+- **boot-refpre10.img**：139,321,344 B，md5 `13a8f737125131b332d9694627c5a7c2`，
+  sha256 `e8bf500d542f104b3bcdfed489af130893fe2f643c95f94298b34afa70a7af3f`。
