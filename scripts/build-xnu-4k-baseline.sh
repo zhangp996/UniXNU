@@ -596,12 +596,24 @@ if [ "$QCOM_USB_DEBUG" != 0 ] && [ "$QCOM_USB_DEBUG" != 1 ]; then
   echo 'XNU_QCOM_USB_DEBUG must be 0 or 1' >&2
   exit 1
 fi
-# The six patched units include QcomXnuUsbDebug.h and gate every hook on this macro. CFLAGS_EXTRA is one global
-# make variable and make does not track flag changes, so the selection stamps itself and drops the units it owns.
-EXTRA_CFLAGS="$EXTRA_CFLAGS -DXNU_QCOM_USB_DEBUG=$QCOM_USB_DEBUG"
+# The six patched units include QcomXnuUsbDebug.h and gate every hook on this macro. The kernel make reads
+# per-file <unit>.o_CFLAGS_ADD, not the global CFLAGS_EXTRA, so the macro goes to exactly those units. A
+# command-line per-file flag replaces the source default, so bsd_init keeps the flags this script already
+# set for it and the others get a new entry. make does not track flag changes, hence the stamp below.
+QCOM_USB_DEBUG_FLAGS="-DXNU_QCOM_USB_DEBUG=$QCOM_USB_DEBUG"
 if [ "$QCOM_USB_DEBUG" = 1 ]; then
-  EXTRA_CFLAGS="$EXTRA_CFLAGS -I$ROOT/drivers/QcomXnuUsbDebug/include"
+  QCOM_USB_DEBUG_FLAGS="$QCOM_USB_DEBUG_FLAGS -I$ROOT/drivers/QcomXnuUsbDebug/include"
 fi
+for QCOM_INDEX in "${!EXTRA_MAKE_ARGS[@]}"; do
+  case "${EXTRA_MAKE_ARGS[$QCOM_INDEX]}" in
+    bsd_init.o_CFLAGS_ADD=*) EXTRA_MAKE_ARGS[$QCOM_INDEX]="${EXTRA_MAKE_ARGS[$QCOM_INDEX]} $QCOM_USB_DEBUG_FLAGS" ;;
+  esac
+done
+EXTRA_MAKE_ARGS+=("pe_kprintf.o_CFLAGS_ADD=$QCOM_USB_DEBUG_FLAGS")
+EXTRA_MAKE_ARGS+=("debug.o_CFLAGS_ADD=$QCOM_USB_DEBUG_FLAGS")
+EXTRA_MAKE_ARGS+=("printf.o_CFLAGS_ADD=$QCOM_USB_DEBUG_FLAGS")
+EXTRA_MAKE_ARGS+=("serial_console.o_CFLAGS_ADD=$QCOM_USB_DEBUG_FLAGS")
+EXTRA_MAKE_ARGS+=("serial_general.o_CFLAGS_ADD=$QCOM_USB_DEBUG_FLAGS")
 QCOM_USB_DEBUG_STAMP=$ROOT/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/.qcom-usb-debug-mode
 if [ "$(cat "$QCOM_USB_DEBUG_STAMP" 2>/dev/null || echo 0)" != "$QCOM_USB_DEBUG" ]; then
   for QCOM_UNIT in pexpert/DEVELOPMENT/pe_kprintf osfmk/DEVELOPMENT/debug osfmk/DEVELOPMENT/printf \
