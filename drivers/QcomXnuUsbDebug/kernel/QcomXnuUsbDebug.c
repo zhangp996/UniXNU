@@ -1553,14 +1553,23 @@ static uint64_t panic_deadline_ms(unsigned int milliseconds)
  * 16 KiB of the CPU backlog synchronously, so the crash tail exists on the
  * host even if the debugger, KDP, a platform callout or the watchdog stops the
  * final spin from running. */
-void qcom_usb_debug_panic_flush(void)
+void qcom_usb_debug_panic_flush(int forced)
 {
     char line[192];
     char *p;
     uint64_t saved, deadline;
     int owned;
     if (native.status.phase != QCOM_USB_DEBUG_ACTIVE || !native.core_initialized) return;
-    owned = panic_take_controller(&saved);
+    if (forced) {
+        /* After the debugger halted the other CPUs a guard left set by a halted
+         * owner can never be released, so the panic path takes the controller. */
+        owned = panic_take_controller(&saved);
+    } else {
+        /* Panic entry: another CPU may still be polling. Stay behind the normal
+         * guard (master CPU, guard free) instead of racing a live transfer. */
+        owned = acquire(&saved);
+        if (!owned) return;
+    }
     deadline = panic_deadline_ms(250u);
     native.deadline = deadline;
     native.deadline_active = 1;

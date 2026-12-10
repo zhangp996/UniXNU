@@ -127,7 +127,9 @@ int qcom_usb_debug_wait_drained(unsigned int timeout_ms);
 /* Panic-only synchronous flush of the newest 16 KiB of the CPU backlog plus
  * status, bounded and safe from any CPU with interrupts disabled. Call it from
  * the panic print path before platform/KDP callouts can stop the final spin. */
-void qcom_usb_debug_panic_flush(void);
+/* forced=0 stays behind the normal guard (panic entry); forced=1 takes the
+ * controller (after the debugger halted the other CPUs). */
+void qcom_usb_debug_panic_flush(int forced);
 /* Early PREPARING diagnosis only; inactive/ACTIVE calls return promptly. */
 void qcom_usb_debug_panic_prepare(void);
 /* Tries to drain messages and an end marker for at most two seconds using

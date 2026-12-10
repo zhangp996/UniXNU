@@ -96,7 +96,7 @@
  
 +#if XNU_QCOM_USB_DEBUG
 +	qcom_usb_debug_panic_prepare();
-+	qcom_usb_debug_panic_flush();
++	qcom_usb_debug_panic_flush(0);
 +#endif
 +
  #if defined(__x86_64__) && (DEVELOPMENT || DEBUG)
@@ -120,7 +120,7 @@
 +		/* The panic text and the register dump are already in the CPU backlog.
 +		 * Flush them, and the pre-panic tail, before platform panic callouts or
 +		 * KDP can stop the final spin from running. */
-+		qcom_usb_debug_panic_flush();
++		qcom_usb_debug_panic_flush(1);
 +#endif
  		PEHaltRestart(kPEPanicDiagnosticsDone);
  	}
