@@ -31,6 +31,7 @@ rebase/external-archive-dependencies.patch
 rebase/native-aes-personality.patch
 ../../../../../patches/xnu/native-arm-pan.patch
 ../../../../../patches/xnu/native-dt-panic-region.patch
+../../../../../patches/xnu/native-io-map-size.patch
 ../../../../../patches/xnu/native-lookup-trace.patch
 ../../../../../patches/xnu/native-priv-work-interval.patch
 ../../../../../patches/xnu/native-quiet-managed-page-report.patch

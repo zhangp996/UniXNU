@@ -1,0 +1,22 @@
+--- a/osfmk/arm/io_map.c
++++ b/osfmk/arm/io_map.c
+@@ -62,7 +62,18 @@
+ 
+ extern vm_offset_t virtual_space_start;     /* Next available kernel VA */
+ 
+-#define IO_MAP_SIZE            (8ul << 20)
++/*
++ * io_submap holds every device window io_map()/ml_io_map() hands out once the
++ * VM is up, and the boot framebuffer console maps the whole scanout through
++ * it: on IN2020 (SM8250) one 1080x2376 32bpp frame is rowBytes*height =
++ * 4320*2376 = 9.79 MiB (round_page 0x9CC000), and the USB, UFS and interrupt
++ * windows need a few MiB more.  8 MiB can never hold that, so a full-screen
++ * map panicked inside kmem_alloc() at vm_kern.c:178 ("failed with 3" =
++ * KERN_NO_SPACE, reached because io_map() passes KMA_NOFAIL) instead of
++ * returning an error.  32 MiB is the correct upper bound for this class of
++ * board, not a way around the limit.
++ */
++#define IO_MAP_SIZE            (32ul << 20)
+ 
+ __startup_data static struct mach_vm_range io_range;
+ static SECURITY_READ_ONLY_LATE(vm_map_t) io_submap;
