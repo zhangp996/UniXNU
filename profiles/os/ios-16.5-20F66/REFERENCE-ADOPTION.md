@@ -794,3 +794,76 @@ CPU 相关子节点。
 | cpu4-7 reg / state / compatible / timebase | 0x400-0x700 / waiting / arm,cortex-a77 / 0x124f800 | 相同 |
 | device_type | cpu | cpu |
 | cluster-type / cpu-impl-reg / override-props / l2/l3 / reg-private | 参考 payload ADT 中不存在 | 不添加 |
+
+## 附录 N：`IODTGetICellCounts` 空指针（far=0）与 boot-refpre11 的 intc 对齐（2026-12-10）
+
+### 符号化（pc/lr 与 frames）
+
+| frame | 符号 |
+| --- | --- |
+| pc 0xFFFFFFF0078BADEC | `IODTGetICellCounts(IORegistryEntry*, UInt32*, UInt32*)+0x2c` |
+| lr 0xFFFFFFF0078B910C | `IODTMapInterruptsSharing(IORegistryEntry*, OSDictionary*)+0x290` |
+| 0xFFFFFFF0079B04C8 | `panic_with_thread_kernel_state+0x19c` |
+| 0xFFFFFFF0073F8954 | `sleh_synchronous+0xd74` |
+| 0xFFFFFFF0073F75A4 | `fleh_synchronous+0x28` |
+| 0xFFFFFFF0078B8914 | `IODeviceTreeAlloc+0x6b8` |
+| 0xFFFFFFF0079AD5C | IOKit 初始化路径（panic 屏打印的 15 位地址，符号表不能精确落点） |
+| 0xFFFFFFF0078B8040 | `InitIOKit+0xa0` |
+| 0xFFFFFFF0079758C0 | `PE_init_iokit+0x39c` |
+| 0xFFFFFFF0072B4224 | `kernel_bootstrap_thread+0x2b4` |
+| 0xFFFFFFF0073FC4A0 | `Call_continuation+0x40` |
+
+### 反汇编与字符串
+
+```
+fffffff0078bade4: adrp x8, 0xfffffff007a99000
+fffffff0078bade8: ldr  x1, [x8, #0x3b8]     ; gIODTInterruptCellKey = "#interrupt-cells"
+fffffff0078badec: ldr  x8, [x0]              ; <<< 崩溃：x0 = regEntry = NULL，far=0
+fffffff0078badf0: ldr  x8, [x8, #0x138]
+fffffff0078badf4: blr  x8                    ; regEntry->getProperty(...)
+```
+
+附近字符串常量（文件内偏移）：`#interrupt-cells` 0x118258、`#address-cells` 0x11811f、
+`interrupt-parent` 0x118233、`interrupt-controller` 0x118660（另有 0x10bf838）。
+
+### 根因
+
+`iokit/Kernel/IODeviceTreeSupport.cpp`：
+
+- `IODTFindInterruptParent()`（528-549 行）先看节点自己的 `interrupt-parent`：
+  有就 `FindPHandle(phandle)`；没有 `interrupt-parent` 但**有**
+  `interrupt-controller` 时走 `else parent = NULL`；否则取父节点。
+- `AddPHandle()`（476-486 行）只给**同时有 `#interrupt-cells` 和
+  `AAPL,phandle`** 的节点登记 phandle；`FindPHandle()`（489-504 行）只查这份表。
+- `IODTMapOneInterrupt()`（601-602 行）无条件把 `IODTFindInterruptParent()`
+  的返回值传给 `IODTGetICellCounts()`，后者第一句就是
+  `regEntry->getProperty(...)`；parent 为 NULL 时 `ldr [x0]` 空指针读，
+  far=0、esr 0x96000005（同 EL 数据异常、translation fault level 1、读）。
+
+我们的 `/arm-io/intc` 带 `interrupts`（GIC maintenance PPI）和自引用的
+`interrupt-parent = <1>`，但只有普通 `phandle`、没有 `AAPL,phandle`，
+于是 `FindPHandle(1)` 返回 NULL → `IODTGetICellCounts(NULL)` → 挂在
+`InitIOKit → IODeviceTreeAlloc → IODTMapInterruptsSharing`。
+
+### 参考 /arm-io/intc 与修复
+
+| 属性 | 参考 | 我们（修复前） | 我们（修复后） |
+| --- | --- | --- | --- |
+| compatible | arm,gic-v3 | 同 | 同 |
+| reg | 0x17a00000/64 KiB + 0x17a60000/1 MiB（32 B） | 同 | 同 |
+| #interrupt-cells | 4 | 3 | 4 |
+| redistributor-stride | 0x20000（8 B） | 无 | 0x20000 |
+| interrupt-controller | 有（空值） | 有 | 有 |
+| interrupts | **无** | 1 条（12 B） | **无** |
+| interrupt-parent | **无** | 自引用 1（4 B） | **无** |
+| phandle | 1 | 1 | 1 |
+
+修复只改 ADT 的 intc：DTS 的 `&intc` 覆盖 `#interrupt-cells = <4>`、
+`redistributor-stride = <0x20000>`，并 `/delete-property/ interrupts`、
+`/delete-property/ interrupt-parent`。修复后 ADT 里不再有任何
+`interrupts`/`interrupt-parent` 属性，只剩 intc 的 `interrupt-controller`，
+`IODTMapInterruptsSharing` 对每个节点都直接返回，崩溃路径不再进入。
+Image4 policy、CPU compatible、pram/embedded、panic 屏幕全部保留。
+
+- **boot-refpre11.img**：139,321,344 B，md5 `b25845c8326f19356e084e39224da2b4`，
+  sha256 `e5579de4eb8040c4e8094f036ad31f625e9ff83d6acea394e05be450fd67c6c1`。
