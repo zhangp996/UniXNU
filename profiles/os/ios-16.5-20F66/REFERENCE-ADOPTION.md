@@ -641,3 +641,65 @@ OSKext::loadKextWithIdentifier/load/start`（装载 `com.apple.security.AppleIma
   sha256 `34a0ab127fab2d2dbd260e10a99f2f907a3273fec5ca043d8d6618747052bd21`。
 - 预期：mix-n-match policy 不再 ENOENT；若还 panic，屏幕会给出下一个
   属性/阶段（例如 BNCH/AMNM/secure-boot-level），继续按同一方法补。
+
+## 附录 K：参考 ADT 的 /chosen 策略字节与 boot-refpre10（2026-12-10）
+
+### 参考 ADT 的确切值（boot-gpudiag8 的 payload ADT，14,048 B）
+
+从 `/tmp/refpay/adt.bin`（由 boot-gpudiag8 的 ramdisk 解出）逐属性读出：
+
+| 属性 | 长度 | 字节（hex） |
+| --- | --- | --- |
+| certificate-production-status | 4 | 00000000 |
+| effective-production-status-ap | 4 | 00000000 |
+| certificate-security-mode | 4 | 01000000 |
+| effective-security-mode-sep | 4 | 01000000 |
+| amfi-only-platform-code | 4 | 00000000 |
+| embedded-panic-log-size | 4 | 00000800 |
+| crypto-hash-method | 9 | 736861322d33383400（"sha2-384"） |
+| text-fixups | 232 | 以 NUL 分隔的 `dyld_shared_cache_arm64.15,...` / `dyld_shared_cache_arm64.13,...` / `BTAudioHALPlugin,...` 串 |
+
+参考 ADT **没有** `mix-n-match-prevention-status`、`boot-manifest-hash`、
+`manifest-properties/BNCH`。参考的 `text-fixups` 是 **dyld shared cache** 的
+文本修复条目（针对参考 IPSW 的用户态缓存），不是内核 text 的地址；照搬到我们
+16.5 的 kernel/dyld 上会改错对象，因此本版**不复制**。
+
+### 源码侧 grep 与读取来源
+
+- 开源 XNU（`bsd/`、`iokit/`、`osfmk/`）里没有 `mix-n-match` 字面量，逻辑在
+  闭源 `com.apple.security.AppleImage4`（组件表在列）。
+- 预链接镜像里该 panic 消息附近（0x1107be2）的字符串序列是：
+  `failed to get mix-n-match policy: %d` → `/chosen/manifest-properties` →
+  `failed to get manifest properties` → `failed to read boot nonce hash:
+  secure boot level = %#llx: %d` → `mix-n-match-prevention-status` →
+  `boot-manifest-hash`；另有 `BNCH`、`AMNM`、`allow mix-n-match`、
+  `chip allows mix-n-match` 等。可见它读的是 `/chosen` 的
+  `mix-n-match-prevention-status` / `boot-manifest-hash` /
+  `manifest-properties`（BNCH），以及芯片的 AMNM 能力。
+- `/zh/concepts/security`「AMFI 策略」：`/chosen/amfi-only-platform-code`
+  让 AMFI 保持在平台代码策略；`[kernel.prelink] early_security_init` 在指定
+  地址运行原始 AMFI 初始化器。我们的 profile 里 `early_security_init`
+  是**故意留空**的（AMFI kext 0 symbols、start 签名是
+  `(kmod_info*, void*)` 而非 `void(void)`，识别它是逆向任务），
+  `kernel.json` 的 `early_security_initializers` 也是 `{}`。参考 sheng 线可能
+  设置了它——这是本版之外仍需注意的输入；若 refpre10 仍 panic，下一步应查
+  `early_security_init`。
+
+### boot-refpre10（参考策略版）
+
+- 只改 ADT：按参考原值发布五个 u32（`amfi-only-platform-code=0`、
+  certificate/effective production status 0、certificate/effective security
+  mode 1），并**移除**上一版试探性的 `mix-n-match-prevention-status`、
+  `boot-manifest-hash`、`manifest-properties/BNCH`（参考没有，先按参考的
+  “已验证组合”验证 `amfi-only-platform-code` 是否单独成立）；`pram` 与
+  `embedded-panic-log-size` 保留给 panic 屏幕。panic 屏幕保留
+  （`--panic-screen --no-reset`），`build-tag=refpre10`。
+- ADT 实测：五个 u32 的 hex 与参考逐字节一致（见上表），无
+  mix-n-match-prevention-status/boot-manifest-hash/BNCH。
+- payload-patch.log：
+  `patched kernel.macho: stage 1 blue bar, stage 2 magenta bar, no reset probe, panic screen (0xa1f bytes at 0xfffffff0073fa5c0; common funnel at 0xfffffff0072700dc)`
+- **boot-refpre10.img**：139,321,344 B，md5 `bc51de7eb7a2bcf66ba090e9422933ed`，
+  sha256 `a679a01a9ca522b26644df4d436b60fba7c5a7dce6fc4fbf2f12d635b662484d`。
+- 备选：上一版 `boot-refpre9.img`（md5 `72ff73a0…`）是“五个 u32 + 试探性
+  mix-n-match/BNCH”的超集；若 refpre10 仍报 mix-n-match，可直接刷它对比，
+  或在 refpre10 基础上把 BNCH/mix-n-match-prevention-status 加回。

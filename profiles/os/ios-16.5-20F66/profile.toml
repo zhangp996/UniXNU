@@ -152,26 +152,19 @@
 # DT panic region size read by check_for_panic_log() when XNU_DT_PANIC_REGION=1;
 # the matching /pram node (reg 0x9F400000/0x800000) is added by the device DT worker.
 "embedded-panic-log-size" = 0x800
-# iBoot-published security policy that AppleImage4's mac_policy_initmach reads.
-# Without mix-n-match-prevention-status the kext panics with
-# "failed to get mix-n-match policy: 2" (ENOENT) during KLDBootstrap.
-"mix-n-match-prevention-status" = 0
+# Reference ADT /chosen security policy, byte-for-byte from boot-gpudiag8
+# (read 2026-12-10): amfi-only-platform-code 00000000 (keeps AMFI in the
+# platform-code policy), certificate-production-status 00000000,
+# effective-production-status-ap 00000000, certificate-security-mode 01000000,
+# effective-security-mode-sep 01000000. The reference has no
+# mix-n-match-prevention-status / boot-manifest-hash / BNCH, so this image does not
+# invent them either; its text-fixups are dyld_shared_cache_arm64.15 fixups for the
+# reference IPSW's userspace cache, not values for this 16.5 kernel.
 "amfi-only-platform-code" = 0
 "certificate-production-status" = 0
 "effective-production-status-ap" = 0
 "certificate-security-mode" = 1
 "effective-security-mode-sep" = 1
-
-["adt"."chosen"."bytes"]
-# Fixed 48-byte placeholder: this boot has no signed manifest chain, so there is no
-# real manifest hash to publish; AppleImage4 only needs the property to exist.
-"boot-manifest-hash" = "a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5"
-
-["adt"."manifest_properties"."bytes"]
-# Boot nonce hash placeholder. The 2026-12-10 nuwa record shows a present
-# mix-n-match-prevention-status gets past that panic and a missing BNCH is the next
-# blocker; a fixed value is what the nx769j profile uses without a signed chain.
-"BNCH" = "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
 
 ["adt"."product"]
 
