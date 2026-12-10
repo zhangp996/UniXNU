@@ -48,9 +48,9 @@ series and patches are untouched. The iOS 16.5 profile selects it in profile.tom
 | 28 | `native-trust-cache-runtime` | arch series | 保持（直接应用） | 启动相关 |
 | 29 | `native-union-getattrlistbulk` | arch series | 保持（直接应用） | 保留/诊断 |
 | 30 | `native-union-lower-directory` | arch series | 保持（直接应用） | 保留/诊断 |
-| 31 | `native-work-interval-soft-fail` | arch series | 保持（直接应用） | 保留/诊断 |
-| 32 | `native-work-interval-trace` | arch series | 保持（直接应用） | 保留/诊断 |
-| 33 | `native-work-interval-instance` | arch series | 保持（直接应用） | 保留/诊断 |
+| 31 | `native-work-interval-instance` | arch series | 保持（直接应用） | 保留/诊断 |
+| 32 | `native-work-interval-soft-fail` | arch series | 保持（直接应用） | 保留/诊断 |
+| 33 | `native-work-interval-trace` | arch series | 保持（直接应用） | 保留/诊断 |
 | 34 | `non-apple-cache-monitor` | arch series | 保持（直接应用） | 启动相关 |
 | 35 | `non-apple-iommu-bootstrap` | arch series | 保持（直接应用） | 启动相关 |
 | 36 | `non-apple-pmap-field` | arch series | 保持（直接应用） | 启动相关 |
