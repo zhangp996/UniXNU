@@ -5,6 +5,7 @@ the arm64 iOS 17.0 target is used.
 """
 import os
 import struct
+from pathlib import Path
 
 ARCH = os.environ.get('UNIXNU_XNU_ARCH', 'arm64')
 IOS_VERSION = os.environ.get('UNIXNU_IOS_VERSION', '17.0')
@@ -30,3 +31,18 @@ def check_object(data, what):
         offset += length
     if deployment != DEPLOYMENT:
         raise SystemExit(f'{what}: deployment {deployment}, expected {DEPLOYMENT}')
+
+
+def kernel_config():
+    """The XNU kernel configuration (CONFIG_XNU_KERNEL_CONFIG): DEVELOPMENT or RELEASE."""
+    value = os.environ.get('XNU_KERNEL_CONFIG')
+    if value:
+        return value
+    root = Path(__file__).resolve().parents[1]
+    candidates = sorted((root / 'build/xnu/ios-obj').glob('*_ARM64_BCM2837'))
+    return candidates[-1].name.split('_')[0] if candidates else 'DEVELOPMENT'
+
+
+def kernel_object_dir(root):
+    """The XNU object directory of the selected kernel configuration."""
+    return Path(root) / 'build/xnu/ios-obj' / (kernel_config() + '_ARM64_BCM2837')

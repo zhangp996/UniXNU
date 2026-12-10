@@ -7,7 +7,9 @@ import subprocess
 from kernel_target import check_object
 
 ROOT = Path(__file__).resolve().parents[1]
-recipe = ROOT / 'build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/vfs_conf.o.json'
+from kernel_target import kernel_config
+
+recipe = ROOT / 'build/xnu/ios-obj' / (kernel_config() + '_ARM64_BCM2837') / 'bsd' / kernel_config() / 'vfs_conf.o.json'
 record = json.loads(recipe.read_text().strip().rstrip(','))
 out = ROOT / 'build/mockfs-fixture'
 out.mkdir(parents=True, exist_ok=True)

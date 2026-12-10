@@ -2,7 +2,9 @@
 import subprocess
 from pathlib import Path
 
-OBJ = 'build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837'
+from kernel_target import kernel_config
+
+OBJ = 'build/xnu/ios-obj/' + kernel_config() + '_ARM64_BCM2837'
 
 
 def defined_names(paths, global_only):

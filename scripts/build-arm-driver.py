@@ -7,7 +7,7 @@ from pathlib import Path
 import subprocess
 import sys
 
-from kernel_target import ARCH, TRIPLE, check_object
+from kernel_target import ARCH, TRIPLE, check_object, kernel_config
 
 ROOT = Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser(description=__doc__)
@@ -38,7 +38,7 @@ if (args.verified_root or args.negative_verified_block) and args.component != 'N
 if args.negative_verified_block and not args.verified_root:
     parser.error('The isolated input fault requires verified block mode')
 component = args.component
-recipe = ROOT / 'build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/IOPlatformExpert.cpo.json'
+recipe = ROOT / 'build/xnu/ios-obj' / (kernel_config() + '_ARM64_BCM2837') / 'iokit' / kernel_config() / 'IOPlatformExpert.cpo.json'
 record = json.loads(recipe.read_text().strip().rstrip(','))
 directory = 'GopFramebuffer' if runtime in ('NativeLegacyDisplay', 'NativeGOPPresenter') else 'AdrenoMetal' if runtime in ('NativeOfflineGPU', 'NativeOfflineAccelerator', 'NativeIOGPUProviderProbe') else identifier
 filename = next((name for name in metadata.get('source_files', []) if name.endswith('.cpp')), runtime + '.cpp')
@@ -113,4 +113,10 @@ check_object(destination.read_bytes(), component)
 archive = out / ('lib' + identifier + '.a')
 archive.unlink(missing_ok=True)
 subprocess.run(['xcrun', 'ar', 'rcs', archive, destination], check=True)
+if identifier == 'KonaUfs':
+    # The concrete transport imports the original IOStorageFamily class. Bind those
+    # imports to the statically audited original addresses and archive the binding
+    # object beside the driver object; the kernel link then sees no storage residue.
+    subprocess.run([sys.executable, str(ROOT / 'scripts/build-virtio-mmio-bindings.py'),
+                    '--component', 'KonaUfs', '--directory', str(out)], check=True)
 print(f'{identifier}: -Werror build and {TRIPLE} object audit passed')

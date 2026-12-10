@@ -26,8 +26,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 MODULE = ROOT / 'drivers/QcomXnuUsbDebug'
 OUT = ROOT / 'build/qcom-usb-debug'
-RECORD = (ROOT / 'build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837'
-          / 'pexpert/DEVELOPMENT/pe_kprintf.o.json')
+from kernel_target import kernel_config
+
+RECORD = (ROOT / 'build/xnu/ios-obj' / (kernel_config() + '_ARM64_BCM2837')
+          / 'pexpert' / kernel_config() / 'pe_kprintf.o.json')
 SOURCES = (
     'usb/Dwc3.c',
     'soc/QcomUsbQualify.c',

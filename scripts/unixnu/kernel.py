@@ -238,6 +238,7 @@ def require_adreno_abi(image, abi_sha256):
 
 def build(ctx, modules):
     log('kernel: XNU')
+    log('kernel: config target ' + str(ctx.need_config().get('XNU_KERNEL_CONFIG') or 'DEVELOPMENT'))
     script = ctx.tree / 'scripts/build-xnu-4k-baseline.sh'
     if not script.is_file():
         raise Error(f'{script} missing')
@@ -260,7 +261,9 @@ def build(ctx, modules):
         generated.mkdir(parents=True, exist_ok=True)
         env['UNIXNU_GENERATED_DIR'] = str(generated)
     env['JOBS'] = str(ctx.jobs)
-    record = ctx.tree / 'build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/startup.o.json'
+    config_target = str(ctx.need_config().get('XNU_KERNEL_CONFIG') or 'DEVELOPMENT')
+    record = (ctx.tree / 'build/xnu/ios-obj' / (config_target + '_ARM64_BCM2837')
+              / 'osfmk' / config_target / 'startup.o.json')
     framework = ctx.tree / '.cache/fakeroot/System/Library/Frameworks/Kernel.framework/Versions/A'
     headers_ready = any((framework / directory / 'kern/clock.h').is_file()
                         for directory in ('Headers', 'PrivateHeaders'))
@@ -347,7 +350,10 @@ def prelink(ctx, adreno_abi=None):
     spec = ctx.board.get('kernel', {}).get('prelink')
     if not spec:
         raise Error('board.toml has no [kernel.prelink]')
-    kernel = ctx.tree / spec['kernel']
+    # The profile may name the kernel with {kernel_config}/{kernel_config_lc}, so a
+    # CONFIG_XNU_KERNEL_CONFIG switch moves the prelink input with the build.
+    target = str(ctx.need_config().get('XNU_KERNEL_CONFIG') or 'DEVELOPMENT')
+    kernel = ctx.tree / spec['kernel'].replace('{kernel_config}', target).replace('{kernel_config_lc}', target.lower())
     if not kernel.is_file():
         raise Error(f'{kernel} not found; run "unixnu build kernel" first')
     output = ctx.work / 'kernel/kernel.macho'
