@@ -333,6 +333,15 @@ def check_prelink_regressions(record, policy):
         raise Error('prelink lacks required absolute adapter branch relocations')
 
 
+def prelink_patch_path(ctx, name):
+    """A [kernel.prelink] patches entry: the device repo wins over the assembled tree."""
+    for base in (ctx.device, ctx.tree, ctx.root):
+        candidate = base / name
+        if candidate.is_file():
+            return candidate
+    raise Error(f'prelink patch not found: {name}')
+
+
 def prelink(ctx, adreno_abi=None):
     """Produce out/<device>/kernel/kernel.macho from the XNU build and the original kernelcache."""
     spec = ctx.board.get('kernel', {}).get('prelink')
@@ -373,6 +382,28 @@ def prelink(ctx, adreno_abi=None):
     for exclude in spec.get('exclude', []):
         command += ['--exclude', exclude]
     command += spec.get('extra_args', [])
+    patch_inputs = []
+    for patch in spec.get('patches', []):
+        script = prelink_patch_path(ctx, patch)
+        patch_inputs.append({'name': patch, 'path': str(script), 'sha256': sha256_file(script)})
+    key_inputs = {
+        'native_sha256': sha256_file(kernel),
+        'kernelcache_sha256': sha256_file(cache),
+        'tool': spec.get('tool'),
+        'tool_sha256': sha256_file(ctx.tree / spec['tool']) if (ctx.tree / spec['tool']).is_file() else None,
+        'slide': str(spec.get('slide', '0')),
+        'roots': list(spec.get('roots', [])),
+        'exclude': list(spec.get('exclude', [])),
+        'early_security_init': spec.get('early_security_init'),
+        'patches': patch_inputs,
+        'extra_args': list(spec.get('extra_args', [])),
+    }
+    prelink_key = hashlib.sha256(json.dumps(key_inputs, sort_keys=True).encode()).hexdigest()
+    if output.is_file() and previous_record.is_file():
+        previous = json.loads(previous_record.read_text())
+        if previous.get('prelink_key') == prelink_key and not previous.get('prelink_skipped'):
+            log(f'kernel: prelink up to date ({prelink_key[:12]})')
+            return output
     # A failed rebuild must not remove the last candidate or its record.
     with tempfile.TemporaryDirectory(dir=output.parent, prefix='.prelink-') as directory:
         candidate = Path(directory) / output.name
@@ -391,7 +422,7 @@ def prelink(ctx, adreno_abi=None):
                     raise Error('prelink regression policy names another kernelcache')
                 check_prelink_regressions(json.loads(candidate.with_suffix('.json').read_text()), policy)
             for patch in spec.get('patches', []):
-                run(['python3', str(ctx.tree / patch), str(candidate)], cwd=ctx.tree,
+                run(['python3', str(prelink_patch_path(ctx, patch)), str(candidate)], cwd=ctx.tree,
                     log_file=ctx.logs / 'prelink.log')
             success = True
         finally:
@@ -403,6 +434,8 @@ def prelink(ctx, adreno_abi=None):
                 record['output'] = str(output.resolve())
                 if adreno_abi:
                     record['adreno_abi_sha256'] = adreno_abi
+                record['prelink_key'] = prelink_key
+                record['prelink_inputs'] = key_inputs
                 if record.get('map') == str(candidate_map.resolve()):
                     record['map'] = str(saved_map.resolve())
                 record_path.write_text(json.dumps(record, indent=2) + '\n')

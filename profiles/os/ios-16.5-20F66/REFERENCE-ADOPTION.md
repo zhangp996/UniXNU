@@ -1198,3 +1198,51 @@ coordinator 用 capstone 提出把 0x4935914 的 `bl 0x494E640` 换成 `ret`，�
   内核 md5 `2e0d83c4d4fb4b1431560f260c18d7b2`、sha256
   `c19c55204b0a3c04073577a5666b20814c966606291ce40be54c6daff0d9fd66`。
   components 30、`AMFI: No PMGR?` 仍 1 条（只改分支）。
+
+## 附录 U：prelink 复用问题的真因与 boot-refpre16（2026-12-10）
+
+### 真因
+
+`kernel.py:prelink()` 本身没有“输出已存在就跳过”的分支，每次都跑 prelink；真正的
+复用来自 **patch 脚本的解析路径**：`[kernel.prelink] patches` 里的
+`scripts/patch-amfi-skip-init.py` 之前用 `ctx.tree / patch` 解析，而 `ctx.tree`
+是组装好的构建树快照，它的 `scripts/patch-amfi-skip-init.py` 还是旧的 kmod-start
+版本（2394 B）；我们改的是 device 仓里的副本，tree 不会自动同步。于是日志里
+脚本确实在跑，但跑的是旧脚本，输出一直是旧的 e5f2c253。
+
+### 修复
+
+- 新增 `prelink_patch_path(ctx, name)`：优先 `ctx.device`（活的 device 仓），
+  其次 `ctx.tree`，最后 `ctx.root`。
+- `prelink_key = sha256(json({native_sha256, kernelcache_sha256, tool,
+  tool_sha256, slide, roots, exclude, early_security_init, patches:[{name,path,
+  sha256}], extra_args}))`；写进 kernel.json 的 `prelink_key` 与
+  `prelink_inputs`。输出与记录都在且 key 相同才打印
+  `kernel: prelink up to date (<key12>)` 并跳过；否则重跑。
+- 这样任何 patch 脚本内容（sha256）或 patches 列表变化都会强制重跑。
+
+### 验证（连续两次 + 改脚本 sha）
+
+- 删除 `out/.../kernel/kernel.macho|json` 后第一次 prelink：脚本从
+  `/opt/in2020/UniXNU-instantnoodlep/scripts/patch-amfi-skip-init.py` 运行，
+  branch 0x4935914 = 0x17FFFFD6，kernel md5 `2e0d83c4d4fb4b1431560f260c18d7b2`
+  / sha256 `c19c5520…`，key `36e3fe5e0525…`。
+- 第二次：输出 `kernel: prelink up to date (36e3fe5e0525)`（命中缓存并记录 key）。
+- 把脚本临时改成 `BRANCH = EXPECTED`（sha 变化）：自动重跑，branch 变回
+  `0x9400634B`，kernel md5 `4ba2efe0…`；恢复脚本再跑：又重跑，branch 回到
+  `0x17FFFFD6`，md5 回到 `2e0d83c4…`。说明 sha 驱动的失效与重跑都成立。
+
+### 纯 pipeline 的 boot-refpre16
+
+删除输出后只跑 `unixnu build prelink`（device 脚本自动生效）→ `unixnu payload`
+（build-tag=refpre16）→ `unixnu bootimg`，无任何手工单字改动。镜像证据：
+
+- kernel.macho：md5 `2e0d83c4d4fb4b1431560f260c18d7b2`、sha256
+  `c19c55204b0a3c04073577a5666b20814c966606291ce40be54c6daff0d9fd66`。
+- payload kernel.macho：payload_kernel_sha256
+  `3fb2e86fca9c950bd304ca12d2154668b7c0c42684272ab452ad68fb2638c4d3`，
+  md5 `d975a9c38e52f672c492c16afd190900`；其文件偏移 0x19DA914（VA
+  0x4935914）为 `0x17FFFFD6`（原字 `0x9400634B`）。
+- **boot-refpre16.img**：139,321,344 B，md5 `0da125654ce9614fbada06e88177b06b`，
+  sha256 `e9f78c45547c7b4ca74161881815a472b71f7ed849fe629b8dc3b82bc346f4b8`。
+  components 30，`AMFI: No PMGR?` 仍 1 条（只改分支）；ADT 保持 refpre13。
