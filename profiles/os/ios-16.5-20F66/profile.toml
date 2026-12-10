@@ -34,8 +34,9 @@
 "fetch" = ["KernelCache", "DeviceTree", "StaticTrustCache", "Cryptex1,SystemTrustCache"]
 
 ["ipsw"."sha256"]
-# Actual sha256 of the DMG files inside the IPSW. The tool pins the file hash;
-# the BuildManifest Digest is the decompressed raw-disk hash and does not match.
+# Actual sha256 of the DMG files inside the IPSW. The tool pins the file hash; the
+# BuildManifest OS Digest is the sha384 of the same dmg file (verified 2026-12-10:
+# 14a9e57f..., which is sha384sum 096-04088-077.dmg), not the decompressed disk.
 "096-04088-077.dmg" = "64354ba3475d3c34d6fc531f75585a7b24af0fdb7a3a8a2bdf95c7f351a3f290"
 "096-04666-078.dmg" = "2279bf443856fcb6a3f00b1fa06a32ba02a66fdf6ab6b12019462c7498aafdd3"
 
@@ -69,7 +70,9 @@
 # A11 Libm coefficient tables inside this kernelcache as known inline data before
 # the instruction inventory runs (see PATCH-TRIAGE.md).
 "tool" = "scripts/emit-prelink-8796.py"
-"kernel" = "build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837.unstripped"
+# {kernel_config} follows CONFIG_XNU_KERNEL_CONFIG (DEVELOPMENT or RELEASE); see
+# build-xnu-4k-baseline.sh. RELEASE compiles the debug-only lock assertions out.
+"kernel" = "build/xnu/ios-obj/{kernel_config}_ARM64_BCM2837/mach.{kernel_config_lc}.bcm2837.unstripped"
 "kernelcache_sha256" = "e6fa75598f47b5a9460a60913e2ac8e4cd6cd60eb475bb31da65b68ffbcfdad5"
 "slide" = "-0xdcc000"
 # The prelink now supports closure exclusion (roots or --exclude), but excluding
@@ -119,8 +122,11 @@
 
 ["payload"."adt"]
 # OS root volume UUID: APFS volume superblock (APSB) of 096-04088-077.dmg, read
-# with scripts/unixnu/udif.py (container c155fa03-68f4-42b0-8117-1915b6aa8e4c).
-"root_match_volume_uuid" = "95b5ac16-83b3-4a89-8368-6f44a0bd86d2"
+# with scripts/unixnu/udif.py (container c155fa03-68f4-42b0-8117-1915b6aa8e4c,
+# volume SydneyF20F66.D22D221OS, role SYSTEM, live superblock xid 255). The userdata
+# step pins the OS window GPT APFS partition UniqueGUID to this UUID; 95b5ac16-... was a
+# stale, checksum-invalid APSB fragment in the same container (window+0x286741b).
+"root_match_volume_uuid" = "97a3eb1a-5218-4936-bc85-9574ec2c8cc9"
 
 ["payload"."runtime"]
 # First-install Data seed. Fields follow docs/reference/configuration.md
@@ -212,5 +218,8 @@ windows = [{ name = "OS", component = "OS" }, { name = "SystemOS", component = "
 
 [root]
 # OS root volume UUID: APFS volume superblock (APSB) of 096-04088-077.dmg, read
-# with scripts/unixnu/udif.py (container c155fa03-68f4-42b0-8117-1915b6aa8e4c).
-os_volume_uuid = "95b5ac16-83b3-4a89-8368-6f44a0bd86d2"
+# with scripts/unixnu/udif.py (container c155fa03-68f4-42b0-8117-1915b6aa8e4c,
+# volume SydneyF20F66.D22D221OS, role SYSTEM, live superblock xid 255). The userdata
+# step pins the OS window GPT APFS partition UniqueGUID to this UUID; 95b5ac16-... was a
+# stale, checksum-invalid APSB fragment in the same container (window+0x286741b).
+os_volume_uuid = "97a3eb1a-5218-4936-bc85-9574ec2c8cc9"
