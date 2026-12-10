@@ -63,7 +63,9 @@
 #  early_security_init intentionally unset: the AMFI kext carries 0 symbols and the
 #                kmod start is (kmod_info*, void*) rather than the void(void) hook;
 #                identifying it is a reversing task, so the pre-lockdown call is
-#                skipped (OSKext still starts AMFI normally).
+#                skipped (OSKext still starts AMFI normally). Restoring it belongs
+#                to AMFI route A (docs/security-bringup.md in the device
+#                repository): a PMGR provider must exist first.
 ["kernel"."prelink"]
 # scripts/emit-prelink-8796.py wraps kits/XnuPrelink/emit_prelink.py: it derives the
 # A11 Libm coefficient tables inside this kernelcache as known inline data before
@@ -77,9 +79,19 @@
 # IOMobileGraphicsFamily/IOGPUFamily 2 each, so AMFI must stay until a PMGR nub
 # or an AMFI stub exists. Keep the list empty; see REFERENCE-ADOPTION.md appendix Q.
 "exclude" = []
-# The AMFI ConfigurationSettings "No PMGR?" branch is skipped on the prelink
-# candidate: the executed tail at 0x4935914 is patched to the enclosing
-# function epilogue (the kmod-start trampoline is not on this path).
+# TEMPORARY SECURITY BYPASS (bring-up only): the AMFI ConfigurationSettings
+# "No PMGR?" branch is skipped on the prelink candidate. The executed tail at
+# 0x4935914 (bl 0x494e640) is rewritten to the enclosing function epilogue
+# (b 0x493586c, word 0x9400634b -> 0x17ffffd6); the kmod-start trampoline is not
+# on this path. AMFI never reaches the check, so images built from this profile
+# are security_bypass=true and must never be recorded as passing AMFI
+# verification. Restore condition: a PMGR provider exists (route A) and this
+# line is deleted.
+#
+# `patches` is a FORK EXTENSION of [kernel.prelink]: upstream UniXNU/UniXNU
+# does not read it (its scripts/unixnu/kernel.py has no such branch and its
+# configuration reference has no row). A profile that relies on this key builds
+# only with the zhangp996/UniXNU fork, never with upstream.
 "patches" = ["scripts/patch-amfi-skip-init.py"]
 "roots" = [
   "com.apple.AppleFSCompression.AppleFSCompressionTypeZlib",
@@ -165,24 +177,33 @@
 # (read 2026-12-10): amfi-only-platform-code 00000000 (keeps AMFI in the
 # platform-code policy), certificate-production-status 00000000,
 # effective-production-status-ap 00000000, certificate-security-mode 01000000,
-# effective-security-mode-sep 01000000. The reference has no
-# mix-n-match-prevention-status / boot-manifest-hash / BNCH, so this image does not
-# invent them either; its text-fixups are dyld_shared_cache_arm64.15 fixups for the
-# reference IPSW's userspace cache, not values for this 16.5 kernel.
+# effective-security-mode-sep 01000000. The reference image carries no
+# mix-n-match-prevention-status / boot-manifest-hash / BNCH. This profile still
+# writes the three keys below because the bring-up image needs them present, but
+# their values are placeholders, not manifest data. Its text-fixups are
+# dyld_shared_cache_arm64.15 fixups for the reference IPSW's userspace cache, not
+# values for this 16.5 kernel.
 "amfi-only-platform-code" = 0
 "certificate-production-status" = 0
 "effective-production-status-ap" = 0
 "certificate-security-mode" = 1
 "effective-security-mode-sep" = 1
-# The 2026-12-10 hardware run of refpre9 (md5 72ff73a0) passed the AppleImage4
-# mix-n-match check with these same properties present, so keep them for the CPU
-# fix image; there is no signed manifest chain, hence the fixed placeholder hashes.
+# 0 is a placeholder. There is no signed manifest chain on this device (no AP
+# ticket, no iBoot-signed root hash, no system-volume auth blob), so the
+# AppleImage4 mix-n-match check has nothing real to compare. The 2026-12-10
+# refpre9 hardware run (md5 72ff73a0) booted past the gate with these placeholder
+# properties; that is NOT verification and must not be recorded as passing the
+# check. security_bypass=true while these bytes remain. Owner-root path: extract
+# the AP ticket's manifest, read the real boot-manifest-hash and BNCH, write the
+# real mix-n-match-prevention-status, then re-prelink.
 "mix-n-match-prevention-status" = 0
 
 ["adt"."chosen"."bytes"]
+# 48 x 0xa5, fabricated: the bring-up image has no signed manifest to hash.
 "boot-manifest-hash" = "a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5"
 
 ["adt"."manifest_properties"."bytes"]
+# 32 x 0x5a, fabricated with the hash above; not a manifest property.
 "BNCH" = "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
 
 ["adt"."product"]

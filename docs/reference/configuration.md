@@ -125,6 +125,12 @@ profile list belongs in the override of the profile that uses it.
 | `kernelcache` | string | Optional path to a local kernelcache |
 | `kernelcache_sha256` | string | Expected kernelcache hash |
 | `extra_args` | array | Extra prelink arguments |
+| `patches` | array | Fork extension: scripts run against the emitted prelink candidate; upstream UniXNU does not read this key |
+
+`patches` is not part of the upstream schema. It is understood only by this
+fork's `scripts/unixnu/kernel.py`, which applies each named script to the emitted
+prelink candidate and records the script hashes in the prelink key. A profile
+that uses it must be built with the fork.
 
 ### [firmware]
 
