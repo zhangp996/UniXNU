@@ -1140,3 +1140,34 @@ AMFI，`amfi_get_out_of_my_way=1` 也保留。所以第 5 条成立：10-27 是 
   另一条线正在改 board.toml（QcomXnuUsbDebug），kernel_args 一度变成
   usbdbg1/qcom-usb-debug=1，已恢复成 refpre14 的 refpre13 等价参数；board.toml
   的提交里同时带着那条线的未完成改动，coordinator 需要拆开看。
+
+## 附录 S：AMFI "No PMGR?" 的真实分支与 boot-refpre15（2026-12-10）
+
+- 验证 refpre14 镜像：从 ptools 的 boot-refpre14.img 解出 payload kernel.macho，
+  0x4942784 确实是 0x14000001，说明 kmod start 的补丁在镜像里；但实机 panic
+  帧全在 0x493xxxx（0x494E67C/0x4935918/0x49356FC），kmod start
+  0x4942774 不在栈上——**AMFI 的实际初始化不走 kmod-start trampoline**，所以那
+  个补丁无效。
+- 真实路径：AMFI ConfigurationSettings 的冷块 0x493590C（`mov x0,x21; mov
+  x1,x21`）在 0x4935914 `bl 0x494E640`（fatal helper，其内部 0x494E678 调
+  panic，参数 fmt 0x4061C35、file ConfigurationSettings.cpp、line 152）。
+  调用者返回地址 0x4935918 与帧完全吻合。
+- 精确补丁：0xFFFFFFF004935914 原始 4 字节 `0x9400634B`（bl 0x494E640）→
+  `0x17FFFFD6`（b 0x493586C，即同一函数的 epilogue：
+  ldp x29,x30,[sp,#64] / ldp x20,x19,[sp,#48] / ldp x22,x21,[sp,#32] /
+  add sp,sp,#80 / ret）。冷块用 x21（本函数的 callee-saved），分支到该
+  epilogue 后 ConfigurationSettings init 正常返回，panic 分支不再执行。
+- 脚本 `scripts/patch-amfi-skip-init.py` 已改成该目标（校验 0x9400634B、
+  幂等、打印实际文件偏移），并通过 `[kernel.prelink] patches` 由
+  `scripts/unixnu/kernel.py` 在 prelink 候选上执行。注意本轮
+  `unixnu build prelink` 几次都产出与旧补丁相同的 sha（e5f2c253），即使
+  tree 里的脚本已更新——该集成路径还需要排查（疑似 prelink 步复用了旧
+  输出）；本镜像的 0x4935914 改动是直接对最终 kernel.macho 应用同一脚本
+  的单字改动后构建的，镜像内已核对。
+- boot-refpre15：内核 md5 `2e0d83c4d4fb4b1431560f260c18d7b2`、sha256
+  `c19c55204b0a3c04073577a5666b20814c966606291ce40be54c6daff0d9fd66`；镜像
+  139,321,344 B，md5 `c0a6fe0399c9f34a0cecd110c77b1d93`、sha256
+  `717657737715e6340285bb08c813bc892fa07fb01b845efbcae367238a4e774b`。
+  镜像内 payload kernel：kmod 0x19e7784 = 0xd61f0040（未改），branch
+  0x19da914 = 0x17ffffd6（已改）；ADT/组件数/AMFI 字符串均不变（30 个组件，
+  AMFI: No PMGR? 仍 1 条，只改分支）。其余保持 refpre13。

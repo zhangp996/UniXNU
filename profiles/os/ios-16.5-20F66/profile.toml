@@ -77,6 +77,10 @@
 # IOMobileGraphicsFamily/IOGPUFamily 2 each, so AMFI must stay until a PMGR nub
 # or an AMFI stub exists. Keep the list empty; see REFERENCE-ADOPTION.md appendix Q.
 "exclude" = []
+# The AMFI ConfigurationSettings "No PMGR?" branch is skipped on the prelink
+# candidate: the executed tail at 0x4935914 is patched to the enclosing
+# function epilogue (the kmod-start trampoline is not on this path).
+"patches" = ["scripts/patch-amfi-skip-init.py"]
 "roots" = [
   "com.apple.AppleFSCompression.AppleFSCompressionTypeZlib",
   "com.apple.driver.AppleARMPlatform",

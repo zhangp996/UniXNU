@@ -390,6 +390,9 @@ def prelink(ctx, adreno_abi=None):
                 if policy['kernelcache_sha256'] != sha256_file(cache):
                     raise Error('prelink regression policy names another kernelcache')
                 check_prelink_regressions(json.loads(candidate.with_suffix('.json').read_text()), policy)
+            for patch in spec.get('patches', []):
+                run(['python3', str(ctx.tree / patch), str(candidate)], cwd=ctx.tree,
+                    log_file=ctx.logs / 'prelink.log')
             success = True
         finally:
             if candidate_map.is_file():
