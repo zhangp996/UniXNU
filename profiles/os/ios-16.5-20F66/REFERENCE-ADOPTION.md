@@ -517,19 +517,25 @@ boot-refpre7 按“每次一个符号”直接打 `_arm_init` 第 45 个调用
   “stage 4 主动复位”与“内核 panic 自动复位”。这正是 refpre8 把延时改成
   15 秒的原因。
 
-### boot-refpre8
+### boot-refpre8（最终版：panic screen，无 stage 4）
 
-- `entry_probe_reset_after = "_PE_create_console"`、
-  `entry_probe_reset_delay = 15`、`build-tag=refpre8`，其余同 refpre6/7。
+- 内核线已汇合：`kernel.macho` md5 `9979c698893dd973409f7a7f468788de`、sha256
+  `2630bd6bdda21ee33a6074d48cb862b2e7f491e6fc7572ca8c39763314f84966`、
+  55,603,200 B；`CONFIG_XNU_DT_PANIC_REGION=y`，pe_init.o 不再引用
+  0x3c0fc000（内核 worker 的反汇编核对）。
+- `panic_screen = true`，无 `entry_probe_reset_delay`/`_after`，即
+  `--panic-screen --no-reset`；args 保留 -v/debug=0x14e/boot-progress=2/原有项，
+  加 build-tag=refpre8 kextlog=0xfff（本版去掉 cs_debug=0x40）。
 - payload-patch.log：
-  `patched kernel.macho: stage 1 blue bar, stage 2 magenta bar, stage 4 reset after call #1 to _PE_create_console in _arm_init (at 0xfffffff0079aff6c)`
+  `patched kernel.macho: stage 1 blue bar, stage 2 magenta bar, no reset probe, panic screen (0xa1f bytes at 0xfffffff0073fa5c0; common funnel at 0xfffffff0072700dc)`
 - payload 内核副本 sha256
-  `88a49f24e264c21ab96d5382cae4f394be698aad66ed6b46c465edf099f04696`
-  （源 kernel 2630bd6b…）；ADT 12996 B，含 pram + embedded-panic-log-size，
-  PackedRAMDisk + TrustCache、4 GiB、D22 不变。
-- **boot-refpre8.img**：139,321,344 B，md5 `faf6f600823609866e57d3fa7f79b5e6`，
-  sha256 `9fb3f3136e589354ad67349b5ffb7a9e4a3ea9f86012d22793347e24163909a5`。
-- 判读：约 **15 秒后干净重启**（回 fastboot）= `_PE_create_console` 已返回，
-  BCM2837 嫌疑排除、问题在更后（`_PE_init_printf`/`_machine_startup`/
-  `kernel_bootstrap`/`bsd_init`）；**15 秒前 900E**（尤其约 6 秒）= 死在
-  console 创建之前/之中，或仍是 panic 自动复位。
+  `c34bec31a938c15448cdd8ec36187b86dde487c290173f0695fc4aabf5e067e7`。
+- 从 payload.img 解出的 ADT（12,956 B）证据：根节点 `pram`（name=pram，
+  各 1 份；reg `0x9F400000/0x800000`）与 `/chosen embedded-panic-log-size`
+  1 份（len 4 = 0x800）；PackedRAMDisk + TrustCache、4 GiB、D22 不变。
+- **boot-refpre8.img**：139,321,344 B，md5 `8975bb05d7bba49f34935aec8cc079ac`，
+  sha256 `d69fb095b8c6be9a307a868fa355f4dbf48c713e8ddec30b1c1c01f7aaac0e43`。
+- 上一版 15 秒 stage-4 的 refpre8（md5 `faf6f600…`）已被本版取代。
+- 预期：`PE_create_console` 走 DT 分支（在 0x9F400000 映射 0x800 字节），不再
+  映射 BCM2837 0x3C0FC000；内核应继续到 bsd_init，屏幕上出现诊断页/panic 文本
+  或走得更远。
