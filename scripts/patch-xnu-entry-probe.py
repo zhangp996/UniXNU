@@ -218,6 +218,18 @@ def assemble_c(source, va, workdir, symbols):
         if not any(base <= text and text + 256 <= base + size for base, size, _, _ in SEGMENTS):
             raise SystemExit('Invalid _boot_progress_panic_text')
         definitions.append(f'-DPANIC_TEXT={text:#x}UL')
+    # Optional QcomXnuUsbDebug panic tail.  The panic screen's redirect of
+    # panic_trap_to_debugger overwrites the debug.c flush hooks, so the renderer
+    # performs the forced flush itself; give it the module's absolute addresses.
+    for macro, name in (('QCOM_USB_FLUSH', '_qcom_usb_debug_panic_flush'),
+                        ('QCOM_USB_ENQUEUE', '_qcom_usb_debug_enqueue'),
+                        ('QCOM_USB_REPORT', '_qcom_usb_debug_panic_report')):
+        address = symbols.get(name)
+        if address is None:
+            continue
+        if not any(base <= address and address + 4 <= base + size for base, size, _, _ in SEGMENTS):
+            raise SystemExit(f'Invalid QCOM USB symbol {name}')
+        definitions.append(f'-D{macro}={address:#x}UL')
     subprocess.run([clang, '--target=aarch64-none-elf', '-ffreestanding', '-fno-builtin', '-fno-stack-protector',
                     '-mgeneral-regs-only', '-fno-pic', '-mcmodel=tiny', '-Oz', f'-DVINFO={VINFO_VA:#x}UL',
                     *definitions, f'-I{font_dir}', '-c', source, '-o', obj], check=True)

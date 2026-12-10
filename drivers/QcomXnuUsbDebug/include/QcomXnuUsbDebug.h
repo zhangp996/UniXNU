@@ -130,6 +130,12 @@ int qcom_usb_debug_wait_drained(unsigned int timeout_ms);
 /* forced=0 stays behind the normal guard (panic entry); forced=1 takes the
  * controller (after the debugger halted the other CPUs). */
 void qcom_usb_debug_panic_flush(int forced);
+/* Panel-visible result of the last panic flush: 0 never ran, 1 inactive, 2 controller
+ * not taken, 3 taken and the synchronous drain ran; bytes is the remaining backlog. */
+extern volatile uint32_t qcom_usb_panic_flush_result, qcom_usb_panic_flush_bytes;
+/* Compact NUL-terminated "qcom usb phase=... err=... failed=... flush=..." line for
+ * the panic screen; returns its length, 0 when the destination is too small. */
+size_t qcom_usb_debug_panic_report(char *out, size_t capacity);
 /* Early PREPARING diagnosis only; inactive/ACTIVE calls return promptly. */
 void qcom_usb_debug_panic_prepare(void);
 /* Tries to drain messages and an end marker for at most two seconds using

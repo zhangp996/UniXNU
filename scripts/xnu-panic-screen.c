@@ -40,6 +40,21 @@ struct ctx {
 #endif
 #define PANIC_TEXT_BYTES 2048   /* boot_progress_panic_text: a data abort's message with every register, then the frames */
 
+/* Optional QcomXnuUsbDebug panic tail.  The patcher resolves these from the kernel's
+ * symbol table; a kernel without the module compiles them as 0 and skips the calls.
+ * The USB flush hooks in debug.c sit at the top of panic_trap_to_debugger, whose first
+ * instruction this screen's redirect overwrites, so the renderer owns the final forced
+ * flush.  The text formatted here is enqueued into the USB backlog first. */
+#ifndef QCOM_USB_FLUSH
+#define QCOM_USB_FLUSH 0UL
+#endif
+#ifndef QCOM_USB_ENQUEUE
+#define QCOM_USB_ENQUEUE 0UL
+#endif
+#ifndef QCOM_USB_REPORT
+#define QCOM_USB_REPORT 0UL
+#endif
+
 __attribute__((noreturn)) static void park (void)
 {
   for (;;) {
@@ -219,7 +234,8 @@ __attribute__((noreturn, used, section(".text.b_main"))) void panic_screen_main 
 {
   volatile struct vc_info *v = (volatile struct vc_info *)VINFO;
   struct ctx g;
-  u32 row, col;
+  u32 row, col, usb_len;
+  u8 usb_text[PANIC_TEXT_BYTES];
 
   __asm__ volatile ("msr daifset, #15");
   g.base = (u8 *)v->v_baseaddr;
@@ -246,29 +262,31 @@ __attribute__((noreturn, used, section(".text.b_main"))) void panic_screen_main 
     }
   }
   g.y += 8;
-  /* The board's live banner keeps showing this text after the next swap paints over the screen (BootProgress.c,
-   * boot_progress_panic_text). The first panic's text is kept: a buffer that already holds one is left alone. */
-  if (PANIC_TEXT && *(volatile u8 *)PANIC_TEXT == 0) {
-    g.log = (u8 *)PANIC_TEXT;
-  }
+  g.log = usb_text;
+  g.logn = 0;
   format (&g, fmt, args);
-  /* The return addresses up the frame pointer chain: the exception entry links the panic's frames to the code that faulted, so this
-   * names the callers the message leaves out. Stops at a pointer outside the kernel's range, a misaligned one or one that does not
-   * move up the stack. */
-  {
-    const u64 *fp = (const u64 *)__builtin_frame_address (0);
-    text (&g, "\nframes");
-    for (unsigned i = 0; i < 24; i++) {
-      const u64 at = (u64)fp;
-      if (at < 0xfffffff000000000UL || (at & 15)) break;
-      const u64 next = fp[0], lr = fp[1] & 0x0000007fffffffffUL;   /* the return address without its pointer authentication bits */
-      put (&g, ' ');
-      number (&g, lr | 0xffffff8000000000UL, 16, 16, 1);
-      if (next <= at) break;
-      fp = (const u64 *)next;
-    }
+  /* QCOM USB state beside the panic text, formatted by the module so this renderer stays
+   * inside the panic cave: phase 3=ACTIVE, 5=REFUSED; flush 3=controller taken. */
+  if (QCOM_USB_REPORT) {
+    u32 at = g.logn;
+    unsigned long n = ((unsigned long (*)(void *, unsigned long))QCOM_USB_REPORT)(usb_text + at,
+                                                                                  PANIC_TEXT_BYTES - at);
+    g.logn += (u32)n;
+    g.log = 0;
+    text (&g, (const char *)usb_text + at);
+    g.log = usb_text;
   }
+  usb_len = g.logn;
   g.log = 0;
+  /* Same text to USB: enqueue into the backlog, then one forced flush sends it plus the
+   * pre-panic tail.  The debug.c hooks sit behind the panic_trap_to_debugger redirect,
+   * so this renderer owns the flush.  A kernel without the module has both == 0. */
+  if (QCOM_USB_ENQUEUE && usb_len) {
+    ((unsigned long (*)(const void *, unsigned long))QCOM_USB_ENQUEUE)(usb_text, usb_len);
+  }
+  if (QCOM_USB_FLUSH) {
+    ((void (*)(int))QCOM_USB_FLUSH)(1);
+  }
   __asm__ volatile ("dsb sy");
   /* Resolved from this candidate's symbols by the patcher, never fixed addresses.
    * Values are sampled at panic time and need not form an atomic VM snapshot. */

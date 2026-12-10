@@ -319,10 +319,13 @@ static void loss_notice_owned(void)
  * serviced the CDC device leaves the bus and every later line is lost, so the only channel
  * that survives is the frame buffer overlay. BootProgress reads these four. */
 volatile uint32_t qcom_usb_diag_phase, qcom_usb_diag_failed, qcom_usb_diag_recoveries, qcom_usb_diag_dropped;
+/* Last refusal/error code, panel-visible for the panic screen. */
+volatile uint32_t qcom_usb_diag_error;
 static uint32_t usb_recoveries;
 static void usb_diag_update(void)
 {
     qcom_usb_diag_phase = (uint32_t)native.status.phase;
+    qcom_usb_diag_error = native.status.error;
     qcom_usb_diag_recoveries = usb_recoveries;
     qcom_usb_diag_dropped = native.status.dropped;
     if (native.core_initialized && native.core) {
@@ -1471,6 +1474,37 @@ void qcom_usb_debug_poll(void)
 #define QCOM_PANIC_TAIL_SENDS 3u
 static uint8_t usb_panic_tail[QCOM_PANIC_TAIL_BYTES];
 static unsigned int usb_panic_tail_sends;
+/* Panel-visible result of the last panic flush: 0 never ran, 1 inactive, 2 controller not
+ * taken, 3 controller taken and the synchronous drain ran. The panic screen prints it. */
+volatile uint32_t qcom_usb_panic_flush_result;
+volatile uint32_t qcom_usb_panic_flush_bytes;
+/* One compact line for the panic screen, which has only ~2.4 KiB of padding
+ * and cannot afford its own number formatting.  Writes a NUL-terminated string
+ * and returns its length. */
+size_t qcom_usb_debug_panic_report(char *out, size_t capacity)
+{
+    char line[128];
+    char *p = line;
+    if (!out || capacity < 2) return 0;
+    *out = 0;
+    if (capacity < sizeof line) return 0;
+    /* Flush the pre-panic backlog first so this line reports the forced takeover result;
+     * the panic screen enqueues the line and flushes again to push it. */
+    qcom_usb_debug_panic_flush(1);
+    p = append_text(p, "qcom usb phase=");
+    p = append_decimal(p, native.status.phase);
+    p = append_text(p, " err=");
+    p = append_decimal(p, native.status.error);
+    p = append_text(p, " failed=");
+    p = append_decimal(p, qcom_usb_diag_failed);
+    p = append_text(p, " flush=");
+    p = append_decimal(p, qcom_usb_panic_flush_result);
+    p = append_text(p, " bytes=");
+    p = append_decimal(p, qcom_usb_panic_flush_bytes);
+    *p = 0;
+    for (size_t i = 0; i <= (size_t)(p - line); i++) out[i] = line[i];
+    return (size_t)(p - line);
+}
 
 static int panic_take_controller(uint64_t *saved_daif)
 {
@@ -1559,17 +1593,21 @@ void qcom_usb_debug_panic_flush(int forced)
     char *p;
     uint64_t saved, deadline;
     int owned;
+    qcom_usb_panic_flush_result = 1;
+    qcom_usb_panic_flush_bytes = 0;
     if (native.status.phase != QCOM_USB_DEBUG_ACTIVE || !native.core_initialized) return;
     if (forced) {
         /* After the debugger halted the other CPUs a guard left set by a halted
          * owner can never be released, so the panic path takes the controller. */
         owned = panic_take_controller(&saved);
+        if (!owned) { panic_drop_controller(saved, owned); qcom_usb_panic_flush_result = 2; return; }
     } else {
         /* Panic entry: another CPU may still be polling. Stay behind the normal
          * guard (master CPU, guard free) instead of racing a live transfer. */
         owned = acquire(&saved);
-        if (!owned) return;
+        if (!owned) { qcom_usb_panic_flush_result = 2; return; }
     }
+    qcom_usb_panic_flush_result = 3;
     deadline = panic_deadline_ms(250u);
     native.deadline = deadline;
     native.deadline_active = 1;
@@ -1581,6 +1619,7 @@ void qcom_usb_debug_panic_flush(int forced)
     *p++ = '\n'; *p = 0;
     (void)panic_send(line, (size_t)(p - line), deadline);
     panic_emit_tail(deadline, "QCOM USB PANIC TAIL");
+    qcom_usb_panic_flush_bytes = (uint32_t)(soc_usb_buffer_pending(&usb_log_buffer) + dwc3_queued(native.core));
     native.deadline_active = 0;
     panic_drop_controller(saved, owned);
 }
