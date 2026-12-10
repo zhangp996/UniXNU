@@ -459,3 +459,34 @@ reset-after 不能用；完整 66 条调用见本次记录的数据。）
 - **boot-refpre6.img**：139,321,344 B，md5 `570fc9085ff273435217041fc5be44e2`，
   sha256 `b9fdecb967b485e9978452cb929de7c80d3ee1f427ce3961f0ad9e638436f7be`。
 - 判读：品红后 6 秒复位 = 已过 `_arm_vm_init`；品红后立即 900E = 未过。
+
+## 附录 G：boot-refpre6 过 `_arm_vm_init` 与 boot-refpre7 打 `_PE_create_console`（2026-12-10）
+
+boot-refpre6（md5 `570fc908…`）上机：绿 → 蓝 → 品红 → **约 6 秒后**重启。
+stage 4 的语义是“`_arm_vm_init` 调用返回后等 6 秒再复位”，所以 6 秒后复位
+= **内核已走过 `_arm_vm_init`**（MMU 初始化完成），与此前“MMU 后停机”的判断
+一致；停机点在 `_arm_vm_init` 之后。
+
+boot-refpre7 按“每次一个符号”直接打 `_arm_init` 第 45 个调用
+`_PE_create_console`（VA `0xfffffff0079afea4`），这是 BCM2837
+`0x3C0FC000` 首要嫌疑的验证点：
+
+- `panic_screen = false`，`entry_probe_reset_delay = 6`，
+  `entry_probe_reset_after = "_PE_create_console"`，args 加
+  `build-tag=refpre7`。
+- payload-patch.log：
+  `patched kernel.macho: stage 1 blue bar, stage 2 magenta bar, stage 4 reset after call #1 to _PE_create_console in _arm_init (at 0xfffffff0079afea4)`
+- payload 内核副本 sha256
+  `8368b7a6dbd538e30c04caf531bd40d8109e3adbde35861b25fe362e1e2eb48c`；
+  源 kernel 仍是 `5041a6d1…`（内核线加 `CONFIG_XNU_DT_PANIC_REGION` 的重编
+  还没并入本镜像；汇合后需用新 kernel 重出）。
+- **boot-refpre7.img**：139,321,344 B，md5 `0253c8adc4b893ead380a65eb483b0e4`，
+  sha256 `4cce8aba977cdd7ac97309e1d86c00b4d6d91815d37161e46cfcc1ae977e44fa`。
+- 判读：品红后 **6 秒复位 = `_PE_create_console` 已返回**（BCM2837 0x3C0FC000
+  的怀疑不成立，问题在更后）；**立即 900E = 死在 console 创建之前/之中**
+  （落在 `_serial_init` → `_kernel_startup_initialize_upto` →
+  `_PE_create_console` 之间）。
+- 与内核线汇合：新 kernel 若开 `CONFIG_XNU_DT_PANIC_REGION`，`PE_create_console`
+  将读 ADT `pram` + `/chosen embedded-panic-log-size` 而不是 BCM2837 固定地址；
+  我们目前 ADT 还没有这两个属性，届时需要一起补 `pram reg = 0x9F400000/0x80000`
+  与 `embedded-panic-log-size = 0x800`，否则 DT 分支会在缺属性时直接 return。
