@@ -392,7 +392,8 @@ def generate(dtb, config, *, unique_chip_id=None, data=False, trust=False, addon
             raise Error('panic_log_region requires [adt.chosen.u32] embedded-panic-log-size')
         if not 0 < int(declared) <= region_size:
             raise Error('ADT embedded-panic-log-size must fit the panic log region')
-    children = [node('chosen', chosen, [node('memory-map', mappings), node('manifest-properties'), *chosen_children])]
+    manifest_properties = typed_properties(platform.get('manifest_properties', {}))
+    children = [node('chosen', chosen, [node('memory-map', mappings), node('manifest-properties', manifest_properties), *chosen_children])]
     if panic_region:
         # XNU's check_for_panic_log() looks up the root node "pram" and reads its reg.
         children.append(node('pram', [('reg', struct.pack('<QQ', base, region_size))]))

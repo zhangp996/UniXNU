@@ -563,3 +563,81 @@ boot-refpre7 按“每次一个符号”直接打 `_arm_init` 第 45 个调用
   = 死在 `_PE_create_console` 与 `_PE_init_printf` 之间/之中。
 - refpre10（`_machine_startup`，15 秒）只需把 `entry_probe_reset_after` 换成
   `_machine_startup`、build-tag 换 refpre10，其余不变，可随时出。
+
+## 附录 J：`failed to get mix-n-match policy: 2` 的符号化、根因与 boot-refpre9（2026-12-10）
+
+### frames 符号化（kernel.macho 符号表；无需再减 slide）
+
+帧地址直接落在 kernel.macho 的 VA 空间：预链接组件集合在生成镜像时已经应用了
+collection slide `-0xdcc000`，再减一次会把地址推出任何段。因此用 nm 的链接 VA
+直接查表即可：
+
+| frame | 符号 / 模块 |
+| --- | --- |
+| 0xFFFFFFF004920F60 | `com.apple.security.AppleImage4` __TEXT（预链接组件；符号表无该 kext 函数名） |
+| 0xFFFFFFF00491BB30 | `com.apple.security.AppleImage4` |
+| 0xFFFFFFF004928420 | `com.apple.security.AppleImage4` |
+| 0xFFFFFFF00786F768 | `OSKext::start(bool)+0x24c` |
+| 0xFFFFFFF00786C7CC | `OSKext::load(...)+0xe8` |
+| 0xFFFFFFF00786CA50 | `OSKext::load(...)+0x36c` |
+| 0xFFFFFFF00786BAE4 | `OSKext::loadKextWithIdentifier(...)+0xac` |
+| 0xFFFFFFF00786BA00 | `OSKext::loadKextWithIdentifier(...)+0x50` |
+| 0xFFFFFFF0079B9088 | `KLDBootstrap::loadSecurityExtensions()+0x174` |
+| 0xFFFFFFF007976F34 | `mac_policy_initmach+0x18` |
+| 0xFFFFFFF0072B428C | `kernel_bootstrap_thread+0x31c` |
+| 0xFFFFFFF0073FC4A0 | `Call_continuation+0x40`（栈底续接跳板，**不是 panic 代码本身**） |
+
+调用链读作：`kernel_bootstrap_thread → KLDBootstrap::loadSecurityExtensions →
+OSKext::loadKextWithIdentifier/load/start`（装载 `com.apple.security.AppleImage4`）
+→ AppleImage4 代码 → `mac_policy_initmach` → panic。组件列表里
+`com.apple.security.AppleImage4` 与 `com.apple.driver.AppleMobileFileIntegrity`
+都在（30 components），`0x49xxxxx` 三帧就是 AppleImage4 的代码。
+
+### 为什么是 error 2、需要什么
+
+- 打开源码里没有任何 `mix-n-match` 字面量：该策略逻辑在闭源
+  `AppleImage4` 里；它作为 MAC policy 在 KLD `loadSecurityExtensions` 阶段被
+  `OSKext::start`，回调进内核的 `security/mac_base.c:mac_policy_initmach()`。
+- `2` = ENOENT：它向 `/chosen` 要 iBoot 本来会发布的属性，取不到就返回
+  ENOENT。设备记录（nx769j、nuwa）给了同一结论：AppleImage4 在
+  `mac_policy_initmach` 阶段需要 `/chosen/mix-n-match-prevention-status`
+  及其相关 u32、`/chosen/boot-manifest-hash`、
+  `/chosen/manifest-properties/BNCH`；nuwa 记录还给出
+  `mix-n-match-prevention-status` 的实测长度 4、值 0，并指出 BNCH 缺失是下一个
+  panic 点。
+- `amfi_get_out_of_my_way=1` 覆盖不到这里（这是 AppleImage4 的 mac policy
+  初始化，不是 AMFI 的用户态校验路径）。
+- 关键判断：**panic 的是 AppleImage4，不是 AMFI**；只把 AMFI 从 prelink 闭包
+  移出并不直接修这个问题（除非闭包连带把 AppleImage4 也丢掉）。
+
+### 修复方案
+
+- **a) 移出 AMFI（不推荐先做）**：需要在 XnuPrelink 的 MH_EXECUTE `plan()` 里
+  实现等价排除（当前只有 `fileset_emit.py` 支持前导 `!`），并重编内核；且
+  AppleImage4 是独立组件，只有依赖闭包同时丢掉它才有效，还会牵动 CoreTrust/
+  AppleMatch 与内核 MAC 框架的预期。风险高、验证慢。
+- **b) 补 iBoot policy（本轮采用）**：payload ADT 增加
+  `mix-n-match-prevention-status=0`、`amfi-only-platform-code=0`、
+  `certificate-production-status=0`、`effective-production-status-ap=0`、
+  `certificate-security-mode=1`、`effective-security-mode-sep=1`、
+  `boot-manifest-hash`（48 B 固定值）、`/chosen/manifest-properties/BNCH`
+  （32 B 固定值）。来源：nx769j/nuwa 设备记录 + 参考 ADT 的同名 u32 值。
+  风险：没有签名 manifest 链，两个 hash 是固定占位值；如果下一跳报
+  AMNM/secure-boot-level，再按同样方式补。生成器为此支持
+  `[adt.manifest_properties.*]`。
+
+### boot-refpre9（policy 版）
+
+- 只改 ADT policy，保留 panic 屏幕（`--panic-screen --no-reset`，stage 3/4 均无），
+  `build-tag=refpre9 kextlog=0xfff`，内核仍 `9979c698`/`2630bd6b`。
+- payload-patch.log：
+  `patched kernel.macho: stage 1 blue bar, stage 2 magenta bar, no reset probe, panic screen (0xa1f bytes at 0xfffffff0073fa5c0; common funnel at 0xfffffff0072700dc)`
+- ADT 实测（从 payload.img 解出）：`mix-n-match-prevention-status` len 4 = 0、
+  `amfi-only-platform-code` 0、`certificate-production-status` 0、
+  `effective-production-status-ap` 0、`certificate-security-mode` 1、
+  `effective-security-mode-sep` 1、`boot-manifest-hash` len 48、
+  `BNCH` len 32、pram + embedded-panic-log-size 仍在。
+- **boot-refpre9.img**：139,321,344 B，md5 `72ff73a0c4b0892314b8cb33fe9cb212`，
+  sha256 `34a0ab127fab2d2dbd260e10a99f2f907a3273fec5ca043d8d6618747052bd21`。
+- 预期：mix-n-match policy 不再 ENOENT；若还 panic，屏幕会给出下一个
+  属性/阶段（例如 BNCH/AMNM/secure-boot-level），继续按同一方法补。
