@@ -1171,3 +1171,30 @@ AMFI，`amfi_get_out_of_my_way=1` 也保留。所以第 5 条成立：10-27 是 
   镜像内 payload kernel：kmod 0x19e7784 = 0xd61f0040（未改），branch
   0x19da914 = 0x17ffffd6（已改）；ADT/组件数/AMFI 字符串均不变（30 个组件，
   AMFI: No PMGR? 仍 1 条，只改分支）。其余保持 refpre13。
+
+## 附录 T：对 coordinator `ret` 方案的验证与 refpre15 的定案（2026-12-10）
+
+coordinator 用 capstone 提出把 0x4935914 的 `bl 0x494E640` 换成 `ret`，依据是
+“0x493590C 起只有两条 mov 加这条 bl、没有自己的栈帧、由上层 bl 进入”。逐条验证
+后不成立：
+
+- (a) **不是无帧 thunk**：0x493590C 是函数 **0x4935730** 的冷尾块。该函数入口
+  是 `sub sp,sp,#0x50; stp x22/x21/x20/x19/x29/x30; add x29,sp,#0x50`（x21 在
+  0x4935774 写入），结束于 0x4935914，下一个函数从 0x4935918 开始；capstone
+  扫描显示 `bl 0x4935730` 来自 0x49356F8（以及 0x4935A28/0x4935A60）。冷尾块
+  执行时该函数的帧还在（SP 比调用者低 0x50），x30 是函数内上一次 BL 的返回
+  地址，而不是调用者的 0x49356FC（后者保存在 [sp,#64]）。所以 `ret` 会返回到
+  错误地址且 SP 少恢复 0x50，必然栈破坏。
+- (b) 调用者不使用该函数的 w0：0x49356FC 紧接着 `bl 0x494F2A8`，随后用的是那
+  次调用的 w0；函数返回值被忽略。因此“返回失败/跳过”只要正常走 epilogue 即可。
+- 原字也不是 0x9400034B：0x9400634B 的 imm26=0x634B 才指向 0x494E640；
+  0x9400034B 会指向 0x4936640。
+- 结论：**保留 `b 0x493586C`（同函数 epilogue）**，即 refpre15 已有的做法。
+  `0x4935914: 0x9400634B -> 0x17FFFFD6`，脚本已带该验证注释；镜像内 before/after
+  已核对（payload kernel 偏移 0x19DA914：原 0x9400634b，现 0x17ffffd6；
+  0x19E7784 的 kmod start 是 0xd61f0040，未被改）。
+- boot-refpre15.img（不变）：md5 `c0a6fe0399c9f34a0cecd110c77b1d93`，
+  sha256 `717657737715e6340285bb08c813bc892fa07fb01b845efbcae367238a4e774b`；
+  内核 md5 `2e0d83c4d4fb4b1431560f260c18d7b2`、sha256
+  `c19c55204b0a3c04073577a5666b20814c966606291ce40be54c6daff0d9fd66`。
+  components 30、`AMFI: No PMGR?` 仍 1 条（只改分支）。
