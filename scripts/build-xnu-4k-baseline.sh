@@ -93,7 +93,10 @@ if [ "$FB_CONSOLE" != 0 ] && [ "$FB_CONSOLE" != 1 ]; then
   echo 'XNU_FB_CONSOLE must be 0 or 1' >&2
   exit 1
 fi
-if [ "$FB_CONSOLE" = 1 ] && [ "$BOOT_PROGRESS" != 1 ]; then
+# The bootstrap pass (unixnu kernel.py) runs with XNU_BOOT_PROGRESS=0 on
+# purpose: it only collects compile records and headers and is allowed to
+# stop at the link, so the framebuffer switch cannot be honoured there.
+if [ "$FB_CONSOLE" = 1 ] && [ "$BOOT_PROGRESS" != 1 ] && [ "${XNU_BOOTSTRAP:-0}" != 1 ]; then
   echo 'XNU_FB_CONSOLE requires XNU_BOOT_PROGRESS=1' >&2
   exit 1
 fi
