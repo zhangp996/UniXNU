@@ -322,3 +322,43 @@ DARWINBOOT: boot refused: Bad Buffer Size; firmware retained
   `Payloads/scratch-data.img`，ADT `PackedRAMDisk` + `TrustCache`，
   `darwinboot-memory-size=0x1_0000_0000`；FD 仍 `b5ed8475…`，
   trust cache fileset 66,248 B / `96f873df…`。
+
+## 附录 D：boot-refpre3 实机交接成功与 boot-refpre4 入口探针（2026-12-10）
+
+boot-refpre3（md5 `e9cca430…`）上机最后几行：
+
+```
+DARWINBOOT: ARM64 va=0xFFFFFFF004004000 pa=0xC0004000 args=0xC41F4000 entry=0xC3EFA4B8 owned=0x100000000
+DARWINBOOT: video base=0x9C000000 display=1 row=4320 width=1080 height=2376 depth=32
+DARWINBOOT: command line: -v debug=0x14e boot-progress=2 amfi_get_out_of_my_way=1 -no_slto_panic kt_fixed_zones=120 disable-watchdogd=1
+DARWINBOOT: inputs validated; exiting boot services
+```
+
+随后左下角绿色交接条出现，再 900E 复位。按 `/zh/guide/debugging`，绿色条是
+DarwinEnter 在 ExitBootServices 之后画的，说明 **4 GiB 窗口、PackedRAMDisk
+（1,032,320 B）、trust cache、ADT 全部通过，已经跳到内核入口前**；绿色条之后的
+900E 属于内核入口阶段（MMU 关闭/打开前后）。
+
+boot-refpre4 的探针设置（`scripts/patch-xnu-entry-probe.py`，
+`logs/payload-patch.log`）：
+
+```
+patched kernel.macho: stage 1 blue bar, stage 2 magenta bar, stage 3 reset 6 s after the MMU is on
+```
+
+- stage 1：kernel entry（MMU off）画蓝色条；
+- stage 2：MMU enable 前画品红色条；
+- stage 3：MMU 打开后等 6 秒再 PSCI SYSTEM_RESET——6 秒后自动重启 = MMU 已开；
+  品红条后立即 900E = 死在 MMU 关闭阶段。
+- `panic_screen` 本次**未启用**：panic 探针 0xA1F 字节，而装了 stage 3 后入口
+  padding 只剩 0x9D0 字节（0x...A620..0x...AFF0），工具拒绝组合；仅装 panic
+  screen + `--no-reset` 时可用 0xA30 字节，够放。等 MMU 阶段结论出来后，可另出
+  纯 panic-screen 版本。
+- 内核参数在原有 7 项后加 `build-tag=refpre4`（便于拍照确认镜像）。
+- payload 内 `kernel.macho` 是打过探针的副本：55,603,200 B，
+  sha256 `59415333191ab9cd35f9dac23a4d7b41942acb7a93e17bad88ac1c33074aad9b`；
+  源 kernel 仍是 `5041a6d1…`。ADT 仍是 `PackedRAMDisk` + `TrustCache`、
+  `darwinboot-memory-size=0x1_0000_0000`、D22。
+- **boot-refpre4.img**：139,321,344 B，md5 `e840eefcf9ca38485d72f7554487f05a`，
+  sha256 `7c63628fd26f7d13c554698fb2562c79442a51bb4a8bf7b47f370e925e95247c`，
+  FD 仍 `b5ed8475…`。
