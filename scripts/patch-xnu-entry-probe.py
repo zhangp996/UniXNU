@@ -505,6 +505,7 @@ _start:
         if common is None or word(common) in (0, 0xFFFFFFFF):
             raise SystemExit('Common panic funnel is missing; refuse a partially covered panic screen')
         struct.pack_into('<I', data, file_offset(common), branch(common, common_entry))
+        renderer = kernel_names.get('_boot_progress_panic_dump')
         where = f'renderer 0x{renderer:x}' if renderer else 'self-contained renderer'
         description += (f', panic screen ({len(code):#x} bytes at {entry:#x}; '
                         f'common funnel at {common:#x}; {where})')
