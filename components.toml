@@ -570,3 +570,23 @@ runtime_identifiers = ["AppleBaseband", "AppleBasebandPCIControl", "AppleBaseban
 build_stage = "kernel"
 build = ["build-qcom-baseband.py"]
 outputs = ["build/qcom-baseband/libQcomBaseband.a"]
+
+[[component]]
+id = "QcomXnuUsbDebug"
+kind = "driver"
+function = "DWC3 CDC-ACM XNU debug console with host control and screenshot"
+scope = "debug"
+repository = "https://github.com/FFT-infra/QcomXnuUsbDebug.git"
+revision = "ab6e3635c4b915c248e04fc042ffaea28026b207"
+path = "drivers/QcomXnuUsbDebug"
+hardware = ["Qualcomm DWC3 controller", "Qualcomm QSMMUv500 stream table", "QSCRATCH wrapper", "USB3 GDSC with GCC USB3-PRIM clocks"]
+os_abi = ["ios-16.5-20F66"]
+board_dependencies = ["firmware USB power, five USB clocks, PHY and DEVICE role", "one free apps-SMMU context bank, stream slot and ASID", "qcom-usb-debug=1 on the kernel command line"]
+verified_devices = []
+dependencies = []
+# Only the module archive; the six patched XNU units are built by the kernel build itself.
+source_files = ["usb/Dwc3.c", "soc/QcomUsbQualify.c", "soc/QcomUsbDmaDomain.c", "kernel/QcomXnuUsbDebug.c", "kernel/QcomUsbScreenshot.c"]
+runtime_identifiers = ["QcomXnuUsbDebug", "qcom_usb_debug_init", "qcom-usb-debug"]
+build_stage = "kernel"
+build = ["build-qcom-usb-debug.py"]
+outputs = ["build/qcom-usb-debug/libQcomXnuUsbDebug.a"]
