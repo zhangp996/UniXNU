@@ -539,3 +539,27 @@ boot-refpre7 按“每次一个符号”直接打 `_arm_init` 第 45 个调用
 - 预期：`PE_create_console` 走 DT 分支（在 0x9F400000 映射 0x800 字节），不再
   映射 BCM2837 0x3C0FC000；内核应继续到 bsd_init，屏幕上出现诊断页/panic 文本
   或走得更远。
+
+## 附录 I：console 创建通过（实机）与 boot-refpre9 打 `_PE_init_printf`（2026-12-10）
+
+- 实机（15 秒 stage-4 refpre8，md5 `faf6f600…`）：品红条后约 **15 秒自动重启**，
+  即 `_PE_create_console` 调用返回后 stage 4 才复位 → **console 创建已通过**，
+  DT_PANIC_REGION 内核生效、BCM2837 0x3C0FC000 分支正式排除；停机点在
+  `_PE_create_console` 之后。
+- 最新 panic 版 refpre8（md5 `8975bb05…`，只装 panic 屏幕、无复位）仍在
+  `/opt/in2020/boot/boot-refpre8.img`，coordinator 可先刷它拿 panic 文本。
+- boot-refpre9（备好待刷）：`entry_probe_reset_after = "_PE_init_printf"`
+  （`_arm_init` 第 46 个调用，新内核 VA `0xfffffff0079aff74`）、
+  `entry_probe_reset_delay = 15`、`build-tag=refpre9`，其余同 refpre8。
+  payload-patch.log：
+  `patched kernel.macho: stage 1 blue bar, stage 2 magenta bar, stage 4 reset after call #1 to _PE_init_printf in _arm_init (at 0xfffffff0079aff74)`
+- kernel.macho md5 `9979c698…` / sha256 `2630bd6b…`；payload 内核副本
+  `5fe5abd0…`；ADT 仍含 pram + embedded-panic-log-size，PackedRAMDisk +
+  TrustCache、4 GiB、D22 不变。
+- **boot-refpre9.img**：139,321,344 B，md5 `0cd892318d30172e89d934fd17da5060`，
+  sha256 `4e1a656cfcf14bf9a842b65429354e04422afe8a1f093b4ef245f1c0da257ec0`。
+- 判读：约 15 秒后干净重启 = `_PE_init_printf` 已返回，停机更后
+  （`_machine_startup` #58 / `kernel_bootstrap` / `bsd_init`）；15 秒前 900E
+  = 死在 `_PE_create_console` 与 `_PE_init_printf` 之间/之中。
+- refpre10（`_machine_startup`，15 秒）只需把 `entry_probe_reset_after` 换成
+  `_machine_startup`、build-tag 换 refpre10，其余不变，可随时出。
