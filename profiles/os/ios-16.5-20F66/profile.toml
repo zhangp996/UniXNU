@@ -64,8 +64,8 @@
 #                kmod start is (kmod_info*, void*) rather than the void(void) hook;
 #                identifying it is a reversing task, so the pre-lockdown call is
 #                skipped (OSKext still starts AMFI normally). Restoring it belongs
-#                to AMFI route A (docs/security-bringup.md in the device
-#                repository): a PMGR provider must exist first.
+#                to AMFI route A (selected, in progress; docs/security-bringup.md
+#                in the device repository): a PMGR provider must exist first.
 ["kernel"."prelink"]
 # scripts/emit-prelink-8796.py wraps kits/XnuPrelink/emit_prelink.py: it derives the
 # A11 Libm coefficient tables inside this kernelcache as known inline data before
@@ -85,8 +85,11 @@
 # (b 0x493586c, word 0x9400634b -> 0x17ffffd6); the kmod-start trampoline is not
 # on this path. AMFI never reaches the check, so images built from this profile
 # are security_bypass=true and must never be recorded as passing AMFI
-# verification. Restore condition: a PMGR provider exists (route A) and this
-# line is deleted.
+# verification. Route A (a real PMGR provider) is the selected route and is in
+# progress; this patch is the transitional mechanism only. Remove this line when
+# the strong sheng_pmgr_run and the effective Apple PMGR provider land, then
+# rebuild and record the route A verification list; security_bypass=true stays
+# until that proof.
 #
 # `patches` is a FORK EXTENSION of [kernel.prelink]: upstream UniXNU/UniXNU
 # does not read it (its scripts/unixnu/kernel.py has no such branch and its
