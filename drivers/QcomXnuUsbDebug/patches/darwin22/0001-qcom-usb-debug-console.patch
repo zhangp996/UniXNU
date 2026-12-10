@@ -1,6 +1,6 @@
 --- a/pexpert/arm/pe_kprintf.c
 +++ b/pexpert/arm/pe_kprintf.c
-@@ -13,6 +13,10 @@
+@@ -12,6 +12,10 @@
  #include <kern/simple_lock.h>
  #include <os/log_private.h>
  #include <libkern/section_keywords.h>
@@ -11,7 +11,7 @@
  
  /* Globals */
  typedef void (*PE_kputc_t)(char);
-@@ -27,6 +31,24 @@
+@@ -26,6 +30,24 @@
  SECURITY_READ_ONLY_LATE(bool) disable_iolog_serial_output = false;
  SECURITY_READ_ONLY_LATE(bool) enable_dklog_serial_output = false;
  
@@ -37,18 +37,18 @@
  
  static void serial_putc_crlf(char c);
 @@ -50,6 +72,11 @@
- 	if (PE_parse_boot_argn("-enable_kprintf_spam", &enable_kprintf_spam, sizeof(enable_kprintf_spam))) {
  		disable_kprintf_output = false;
  	}
-+#endif
+ #endif
 +#if XNU_QCOM_USB_DEBUG
 +	/* Defer requested verbose output until the early sink is installed. */
 +	qcom_usb_debug_kprintf_requested = !disable_kprintf_output;
 +	disable_kprintf_output = true;
- #endif
++#endif
  }
  // Do this early, so other code can depend on whether kprintf is enabled.
-@@ -70,6 +97,10 @@
+ STARTUP(TUNABLES, STARTUP_RANK_LAST, PE_init_kprintf_config);
+@@ -68,6 +95,10 @@
  		 */
  		PE_kputc = console_write_unbuffered;
  	}
@@ -59,7 +59,7 @@
  }
  STARTUP(KPRINTF, STARTUP_RANK_FIRST, PE_init_kprintf);
  
-@@ -80,7 +111,7 @@
+@@ -78,7 +109,7 @@
  	va_list         listp;
  
  	va_start(listp, format);
@@ -68,7 +68,7 @@
  	va_end(listp);
  }
  #define MP_DEBUG_KPRINTF(x...)  _kprintf(x)
-@@ -123,7 +154,7 @@
+@@ -121,7 +152,7 @@
  			cpu_last_locked = cpu_number();
  		}
  
@@ -90,18 +90,19 @@
  #pragma clang diagnostic push
  #pragma clang diagnostic ignored "-Wmissing-noreturn"
  void
-@@ -1068,6 +1072,10 @@
-     uint64_t panic_options_mask, void *panic_data_ptr, unsigned long panic_caller)
+@@ -1069,6 +1073,11 @@
  {
  #pragma clang diagnostic pop
-+
+ 
 +#if XNU_QCOM_USB_DEBUG
 +	qcom_usb_debug_panic_prepare();
++	qcom_usb_debug_panic_flush();
 +#endif
- 
++
  #if defined(__x86_64__) && (DEVELOPMENT || DEBUG)
  	read_lbr();
-@@ -1150,6 +1158,9 @@
+ #endif
+@@ -1150,6 +1159,9 @@
  void
  panic_spin_forever(void)
  {
@@ -111,6 +112,19 @@
  	for (;;) {
  #if defined(__arm__) || defined(__arm64__)
  		/* On arm32, which doesn't have a WFE timeout, this may not return.  But that should be OK on this path. */
+@@ -1394,6 +1406,12 @@
+ 
+ 	if (debugger_current_op == DBOP_PANIC ||
+ 	    ((debugger_current_op == DBOP_DEBUGGER) && debugger_is_panic)) {
++#if XNU_QCOM_USB_DEBUG
++		/* The panic text and the register dump are already in the CPU backlog.
++		 * Flush them, and the pre-panic tail, before platform panic callouts or
++		 * KDP can stop the final spin from running. */
++		qcom_usb_debug_panic_flush();
++#endif
+ 		PEHaltRestart(kPEPanicDiagnosticsDone);
+ 	}
+ 
 --- a/osfmk/kern/printf.c
 +++ b/osfmk/kern/printf.c
 @@ -908,9 +908,22 @@
@@ -174,7 +188,7 @@
  }
 --- a/osfmk/console/serial_console.c
 +++ b/osfmk/console/serial_console.c
-@@ -47,6 +47,9 @@
+@@ -46,6 +46,9 @@
  #include <kern/cpu_data.h>
  #include <kern/sched_prim.h>
  #include <libkern/section_keywords.h>
@@ -184,11 +198,10 @@
  
  #if __arm64__
  #include <machine/machine_routines.h>
-@@ -515,6 +518,19 @@
- console_write(char *str, int size)
+@@ -514,6 +517,19 @@
  {
  	assert(str != NULL);
-+
+ 
 +#if XNU_QCOM_USB_DEBUG
 +	/* Capture raw formatted bytes before the original ring can reject them.
 +	 * The native API accepts at most 16 KiB per call; submit every chunk so
@@ -201,10 +214,11 @@
 +		offset += bytes;
 +	}
 +#endif
- 
++
  	char *write_ptr = NULL;
  	int chunk_size = CPU_CONS_BUF_SIZE;
-@@ -592,6 +608,10 @@
+ 	int i = 0;
+@@ -590,6 +606,10 @@
  void
  console_write_unbuffered(char c)
  {

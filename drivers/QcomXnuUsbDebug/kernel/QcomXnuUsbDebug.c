@@ -1458,6 +1458,124 @@ void qcom_usb_debug_poll(void)
     if (observed)
         control_service(control_bytes, control_bytes_count, generation, &control_status);
 }
+/* ---- Panic takeover --------------------------------------------------------
+ * The normal guard refuses every CPU but master_cpu and refuses while usb_busy
+ * is set. A panic on another CPU, or a panic that interrupted the thread that
+ * owned the guard, therefore made the panic path a silent no-op - the exact
+ * "0 bytes after panic" symptom seen on hardware. The panic path is allowed to
+ * take the controller anyway: the debugger has halted the other CPUs, and a
+ * guard left set by a halted owner can never be released. It never clears a
+ * guard it did not take.
+ */
+#define QCOM_PANIC_TAIL_BYTES 16384u
+#define QCOM_PANIC_TAIL_SENDS 3u
+static uint8_t usb_panic_tail[QCOM_PANIC_TAIL_BYTES];
+static unsigned int usb_panic_tail_sends;
+
+static int panic_take_controller(uint64_t *saved_daif)
+{
+    uint64_t daif;
+    __asm__ volatile("mrs %0, daif\nmsr daifset, #3" : "=r"(daif) :: "memory");
+    *saved_daif = daif;
+    return __atomic_exchange_n(&usb_busy, 1u, __ATOMIC_ACQUIRE) == 0;
+}
+static void panic_drop_controller(uint64_t saved_daif, int owned)
+{
+    if (owned) __atomic_store_n(&usb_busy, 0u, __ATOMIC_RELEASE);
+    __asm__ volatile("msr daif, %0" :: "r"(saved_daif) : "memory");
+}
+/* Copy the newest bytes of the CPU backlog. Producers are halted in a panic;
+ * the busy exchange only makes a recursive producer skip this snapshot. */
+static size_t panic_tail_copy(void)
+{
+    struct soc_usb_buffer *buffer = &usb_log_buffer;
+    size_t used, bytes, index;
+    if (__atomic_exchange_n(&buffer->busy, 1u, __ATOMIC_ACQUIRE)) return 0;
+    used = __atomic_load_n(&buffer->used, __ATOMIC_RELAXED);
+    bytes = used > sizeof(usb_panic_tail) ? sizeof(usb_panic_tail) : used;
+    for (index = 1; index <= bytes; index++)
+        usb_panic_tail[bytes - index] =
+            buffer->data[(buffer->head + buffer->capacity - index) % buffer->capacity];
+    __atomic_store_n(&buffer->busy, 0u, __ATOMIC_RELEASE);
+    return bytes;
+}
+/* Bounded, synchronous push: queue what fits, pump the core, repeat. */
+static size_t panic_send(const void *bytes, size_t count, uint64_t deadline)
+{
+    const uint8_t *p = bytes;
+    size_t offset = 0;
+    unsigned int spins = 200000u;
+    while (offset < count && spins-- && counter() < deadline) {
+        size_t free_bytes = DWC3_TX_BYTES - dwc3_queued(native.core);
+        if (free_bytes) {
+            size_t chunk = count - offset;
+            if (chunk > free_bytes) chunk = free_bytes;
+            offset += dwc3_queue(native.core, p + offset, chunk);
+        }
+        if (!poll_owned()) break;
+        if (!free_bytes) delay_us(0, 10);
+    }
+    return offset;
+}
+static void panic_emit_tail(uint64_t deadline, const char *tag)
+{
+    static const char tail_end[] = "\nQCOM USB PANIC TAIL END\n";
+    char line[160];
+    char *p;
+    size_t bytes;
+    if (usb_panic_tail_sends >= QCOM_PANIC_TAIL_SENDS) return;
+    bytes = panic_tail_copy();
+    p = append_text(line, "\n");
+    p = append_text(p, tag);
+    p = append_text(p, " bytes=");
+    p = append_decimal(p, (uint64_t)bytes);
+    p = append_text(p, " seq=");
+    p = append_decimal(p, (uint64_t)usb_panic_tail_sends);
+    *p++ = '\n'; *p = 0;
+    usb_panic_tail_sends++;
+    (void)panic_send(line, (size_t)(p - line), deadline);
+    if (bytes) {
+        (void)panic_send(usb_panic_tail, bytes, deadline);
+        (void)panic_send(tail_end, sizeof(tail_end) - 1, deadline);
+    }
+}
+static uint64_t panic_deadline_ms(unsigned int milliseconds)
+{
+    uint64_t now = counter();
+    uint64_t frequency = native.status.counter_frequency;
+    uint64_t deadline;
+    if (!frequency) return now + UINT64_C(100000);
+    deadline = now + frequency / UINT64_C(1000) * (uint64_t)milliseconds;
+    if (deadline <= now) deadline = now + UINT64_C(100000);
+    return deadline;
+}
+/* Called from the panic print path (and at panic entry). Sends the newest
+ * 16 KiB of the CPU backlog synchronously, so the crash tail exists on the
+ * host even if the debugger, KDP, a platform callout or the watchdog stops the
+ * final spin from running. */
+void qcom_usb_debug_panic_flush(void)
+{
+    char line[192];
+    char *p;
+    uint64_t saved, deadline;
+    int owned;
+    if (native.status.phase != QCOM_USB_DEBUG_ACTIVE || !native.core_initialized) return;
+    owned = panic_take_controller(&saved);
+    deadline = panic_deadline_ms(250u);
+    native.deadline = deadline;
+    native.deadline_active = 1;
+    native.deadline_expired = 0;
+    p = append_text(line, "\nQCOM USB PANIC FLUSH pending=");
+    p = append_decimal(p, soc_usb_buffer_pending(&usb_log_buffer) + dwc3_queued(native.core));
+    p = append_text(p, " dropped=");
+    p = append_decimal(p, soc_usb_buffer_dropped(&usb_log_buffer) + dwc3_dropped(native.core));
+    *p++ = '\n'; *p = 0;
+    (void)panic_send(line, (size_t)(p - line), deadline);
+    panic_emit_tail(deadline, "QCOM USB PANIC TAIL");
+    native.deadline_active = 0;
+    panic_drop_controller(saved, owned);
+}
+
 void qcom_usb_debug_panic_prepare(void)
 {
     /* An early panic can stall in platform/debugger handling before the final
@@ -1469,58 +1587,56 @@ void qcom_usb_debug_panic_prepare(void)
 void qcom_usb_debug_panic_drain(void)
 {
     static const char end[] = "\nQCOM PANIC END\n";
-    uint64_t flags, now;
-    unsigned int iterations = 200000u, marker_queued = 0, announced = 0;
     char announcement[192];
-    size_t announcement_bytes;
+    char *p;
+    uint64_t saved, deadline;
+    int owned, marker_queued = 0;
     if (usb_diag_enabled && (native.status.phase == QCOM_USB_DEBUG_PREPARING ||
         (native.status.phase == QCOM_USB_DEBUG_NOT_INITIALIZED && usb_diag_checkpoint)))
         diag_reset(100u + 2u * usb_diag_checkpoint);
     /* panic_spin_forever can precede CPU-data initialization. Inactive USB
      * must not call cpu_number(), touch MMIO or acquire a guard in that case. */
-    if (native.status.phase != QCOM_USB_DEBUG_ACTIVE || !acquire(&flags)) return;
-    if (native.status.phase != QCOM_USB_DEBUG_ACTIVE) goto out;
-    {
-        char *p = append_text(announcement, "\nQCOM USB PANIC pending_at_start=");
-        p = append_decimal(p, soc_usb_buffer_pending(&usb_log_buffer) + dwc3_queued(native.core));
-        p = append_text(p, " dropped_at_start=");
-        p = append_decimal(p, soc_usb_buffer_dropped(&usb_log_buffer) + dwc3_dropped(native.core));
-        p = append_text(p, " buffer_capacity=");
-        p = append_decimal(p, sizeof(usb_log_bytes));
-        *p++ = '\n';
-        announcement_bytes = (size_t)(p - announcement);
-    }
-    now = counter();
-    native.deadline = now + native.status.counter_frequency * 2u;
-    if (native.deadline < now) goto out;
-    native.deadline_expired = 0; native.deadline_active = 1;
-    while (iterations-- && !deadline_expired()) {
-        if (!announced && DWC3_TX_BYTES - dwc3_queued(native.core) >= announcement_bytes)
-            announced = dwc3_queue(native.core, announcement, announcement_bytes) == announcement_bytes;
-        /* End marker follows all queued bytes, and appears only after there
-         * is room for the entire marker. Never partially queue it. */
-        if (announced && !marker_queued && dwc3_queued(native.core) == 0 &&
+    if (native.status.phase != QCOM_USB_DEBUG_ACTIVE || !native.core_initialized) return;
+    owned = panic_take_controller(&saved);
+    p = append_text(announcement, "\nQCOM USB PANIC pending_at_start=");
+    p = append_decimal(p, soc_usb_buffer_pending(&usb_log_buffer) + dwc3_queued(native.core));
+    p = append_text(p, " dropped_at_start=");
+    p = append_decimal(p, soc_usb_buffer_dropped(&usb_log_buffer) + dwc3_dropped(native.core));
+    p = append_text(p, " buffer_capacity=");
+    p = append_decimal(p, (uint64_t)sizeof(usb_log_bytes));
+    *p++ = '\n'; *p = 0;
+    deadline = panic_deadline_ms(2000u);
+    native.deadline = deadline;
+    native.deadline_active = 1;
+    native.deadline_expired = 0;
+    (void)panic_send(announcement, (size_t)(p - announcement), deadline);
+    /* The final hook sends the tail once more, so the bytes printed between the
+     * panic entry flush and here (panic text, register dump) are on the host
+     * even when the FIFO drain below cannot finish. */
+    panic_emit_tail(deadline, "QCOM USB PANIC TAIL");
+    while (counter() < deadline) {
+        if (!poll_owned()) break;
+        if (!marker_queued && dwc3_queued(native.core) == 0 &&
             soc_usb_buffer_pending(&usb_log_buffer) == 0) {
             char text[160];
             size_t bytes = loss_record(text, 1);
-            (void)dwc3_queue(native.core, text, bytes);
-            marker_queued = dwc3_queue(native.core, end, sizeof(end) - 1) == sizeof(end) - 1;
+            if (bytes) (void)panic_send(text, bytes, deadline);
+            marker_queued = panic_send(end, sizeof(end) - 1, deadline) == sizeof(end) - 1;
         }
-        if (!poll_owned()) break;
         if (marker_queued && dwc3_queued(native.core) == 0 &&
             soc_usb_buffer_pending(&usb_log_buffer) == 0) break;
         delay_us(0, 10);
     }
     native.deadline_active = 0;
-    if (native.deadline_expired) {
+    if (counter() >= deadline) {
         native.status.error = QCOM_USB_DEBUG_DEADLINE_EXPIRED;
         if (native.status.io_failed) native.status.phase = QCOM_USB_DEBUG_IO_FAILED;
     }
-out:
     buffer_status_owned();
-    release(flags);
+    panic_drop_controller(saved, owned);
     if (usb_diag_enabled) diag_reset(10);
 }
+
 int qcom_usb_debug_stop(void)
 {
     uint64_t flags;
