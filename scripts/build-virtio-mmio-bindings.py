@@ -15,18 +15,20 @@ import native_prelink as np
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from kernel_target import TRIPLE
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument('--component', choices=['VirtioMmioBlock', 'RamBlock', 'NativeVirtioBlock', 'NativeRamBlock'], default='VirtioMmioBlock')
+parser.add_argument('--component', choices=['VirtioMmioBlock', 'RamBlock', 'NativeVirtioBlock', 'NativeRamBlock', 'KonaUfs'], default='VirtioMmioBlock')
 parser.add_argument('--directory', type=Path, default=ROOT / 'build/virtio-mmio-block')
 args = parser.parse_args()
 out = args.directory.resolve()
 audit = json.loads((ROOT / 'build/storage-abi/interface-audit.json').read_text())
 canonical = {'NativeVirtioBlock': 'VirtioMmioBlock', 'NativeRamBlock': 'RamBlock'}.get(args.component, args.component)
-component = {'VirtioMmioBlock': 'NativeVirtioBlock', 'RamBlock': 'NativeRamBlock'}[canonical]
+component = {'VirtioMmioBlock': 'NativeVirtioBlock', 'RamBlock': 'NativeRamBlock', 'KonaUfs': 'NativeUfsBlock'}[canonical]
 mangled = str(len(component)) + component
-obj_path = out / (component + '.o')
+obj_path = out / ('KonaUfs.o' if canonical == 'KonaUfs' else component + '.o')
 obj = obj_path.read_bytes()
 image = np.macho(obj)
-if not audit['live_native_4k'] or audit['method_slots'] != 190 or not audit['abstract_complete_destructors_trap']:
+if audit['method_slots'] != 190 or not audit['abstract_complete_destructors_trap']:
+    raise SystemExit('Static audit dispatch shape changed')
+if not audit.get('static_derived') and not audit['live_native_4k']:
     raise SystemExit('First qualify original live storage metadata and its real base functions')
 offset = next(at for cmd, at, size in image['commands'] if cmd == 2)
 sy, count, st, _ = struct.unpack_from('<4I', obj, offset + 8)
@@ -79,7 +81,11 @@ if any(re.search(r'IOBlockStorageDeviceD[01]Ev$', n) for n in undefined):
     raise SystemExit('Concrete driver must not invoke abstract complete/deleting destruction')
 bindings = {name: possible[name] for name in undefined}
 assembly = out / 'original-bindings.S'
-assembly.write_text(''.join(f'.globl {name}\n.set {name}, {value:#x}\n' for name, value in sorted(bindings.items())))
+lines = []
+for name, value in sorted(bindings.items()):
+    lines.append(f'// {name} = {value:#x} (pinned kernelcache-derived static audit)\n')
+    lines.append(f'.globl {name}\n.set {name}, {value:#x}\n')
+assembly.write_text(''.join(lines))
 subprocess.run(['xcrun', 'clang', '-target', TRIPLE, '-Werror', '-Wno-incompatible-sysroot',
                 '-c', assembly, '-o', out / 'original-bindings.o'], check=True)
 archive = out / ('lib' + canonical + '.a')

@@ -910,16 +910,6 @@ if not stamp.exists() or stamp.read_text() != identity:
     stamp.write_text(identity)
 PY
 EXTRA_CFLAGS="$EXTRA_CFLAGS -DXNU_BOOT_PROGRESS=$BOOT_PROGRESS -DXNU_FB_CONSOLE=$FB_CONSOLE"
-# UFS experiment: leave only the known IOStorageFamily C++ imports undefined and let the
-# prelink bind them (per-symbol, instead of the global dynamic_lookup that ld64 rejects).
-if [ "${XNU_NATIVE_UFS:-0}" = 1 ]; then
-  if ! grep -q "XNU_UFS_UNDEFINED_IMPORTS" .cache/xnu-work/makedefs/MakeInc.def; then
-    printf '%s\n' '' 'LDFLAGS_KERNEL += -Wl,-U,__ZTV20IOBlockStorageDevice -Wl,-U,__ZNK20IOBlockStorageDevice11getPropertyEPK8OSSymbol -Wl,-U,__ZN20IOBlockStorageDeviceD2Ev -Wl,-U,__ZN20IOBlockStorageDeviceC2EPK11OSMetaClass -Wl,-U,__ZN20IOBlockStorageDevice10gMetaClassE # XNU_UFS_UNDEFINED_IMPORTS' >> .cache/xnu-work/makedefs/MakeInc.def
-  fi
-fi
-if [ "${XNU_NATIVE_UFS:-0}" = 1 ]; then
-  printf '%s\n' '' 'LDFLAGS_KERNEL += -Wl,-U,__ZTV20IOBlockStorageDevice -Wl,-U,__ZNK20IOBlockStorageDevice11getPropertyEPK8OSSymbol -Wl,-U,__ZN20IOBlockStorageDevice10gMetaClassE -Wl,-U,__ZN20IOBlockStorageDevice11requestIdleEv -Wl,-U,__ZN20IOBlockStorageDevice13doSetPriorityEP26IOBlockStorageDeviceExtentjh -Wl,-U,__ZN20IOBlockStorageDevice13setPropertiesEP8OSObject -Wl,-U,__ZN20IOBlockStorageDevice20doGetProvisionStatusEyyPjP35IOBlockStorageProvisionDeviceExtenty -Wl,-U,__ZN20IOBlockStorageDevice4initEP12OSDictionary -Wl,-U,__ZN20IOBlockStorageDevice7doUnmapEP26IOBlockStorageDeviceExtentjj -Wl,-U,__ZN20IOBlockStorageDeviceC2EPK11OSMetaClass -Wl,-U,__ZN20IOBlockStorageDeviceD2Ev # XNU_UFS_UNDEFINED_IMPORTS' >> .cache/xnu-work/makedefs/MakeInc.def
-fi
 make -C .cache/xnu-work "${XNU_BUILD_TARGET:-build}" SDKROOT="${XNU_SDKROOT:-iphoneos}" ARCH_CONFIGS=ARM64 \
   MACHINE_CONFIGS=BCM2837 KERNEL_CONFIGS=DEVELOPMENT \
   ARCH_STRING_FOR_CURRENT_MACHINE_CONFIG="$XNU_ARCH_STRING" LARGE_MEMORY_DEFINE=-UARM_LARGE_MEMORY \
