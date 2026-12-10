@@ -68,7 +68,13 @@ rebase/zzx-pmap-sync-64bit-pa.patch
 ../../../../../patches/xnu/zzyc-owner-skip-launch-constraints.patch
 
 # Dropped - the feature does not exist in xnu-8796.121.2:
-#   pgz-aligned-validation: post-8796 zone_id_require_aligned; the function is absent from 8796
+#   pgz-aligned-validation: post-8796 zone_id_require_aligned; the symbol and the
+#     validation entry point are absent from 8796. The 8796 PGZ free path already
+#     unprotects the guard address before the page-mask check
+#     (osfmk/kern/zalloc.c: __zcache_mark_invalid), so the fix has no target here.
+#     offline-pgz-alignment-probe is the opt-in probe (XNU_ZONE_PGZ_ALIGNMENT_PROBE,
+#     default 0) and only references the 10063 helper; enabling it needs that
+#     helper backported first.
 #   published-freezer-condition: post-8796 FREEZE_ENABLED_DEFAULT; absent from 8796
 #   public-entitlements-header: the CoreEntitlements include switch is 10063-only; absent from 8796
 

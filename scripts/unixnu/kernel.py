@@ -388,8 +388,14 @@ def prelink(ctx, adreno_abi=None):
     for exclude in spec.get('exclude', []):
         command += ['--exclude', exclude]
     command += spec.get('extra_args', [])
+    # The AMFI ConfigurationSettings skip is diagnostic only: the formal path relies on
+    # the prelinked PMGR nub satisfying AMFI's init. UNIXNU_DIAGNOSTIC_AMFI=1 adds the
+    # opt-in diagnostic patches; the mode is part of the prelink key so switching it
+    # forces a re-prelink instead of reusing the previous candidate.
+    diagnostic_patches = list(spec.get('diagnostic_patches', [])) if os.environ.get('UNIXNU_DIAGNOSTIC_AMFI') == '1' else []
+    patch_names = list(spec.get('patches', [])) + diagnostic_patches
     patch_inputs = []
-    for patch in spec.get('patches', []):
+    for patch in patch_names:
         script = prelink_patch_path(ctx, patch)
         patch_inputs.append({'name': patch, 'path': str(script), 'sha256': sha256_file(script)})
     key_inputs = {
@@ -402,6 +408,7 @@ def prelink(ctx, adreno_abi=None):
         'exclude': list(spec.get('exclude', [])),
         'early_security_init': spec.get('early_security_init'),
         'patches': patch_inputs,
+        'diagnostic_amfi': bool(diagnostic_patches),
         'extra_args': list(spec.get('extra_args', [])),
     }
     prelink_key = hashlib.sha256(json.dumps(key_inputs, sort_keys=True).encode()).hexdigest()
@@ -427,7 +434,7 @@ def prelink(ctx, adreno_abi=None):
                 if policy['kernelcache_sha256'] != sha256_file(cache):
                     raise Error('prelink regression policy names another kernelcache')
                 check_prelink_regressions(json.loads(candidate.with_suffix('.json').read_text()), policy)
-            for patch in spec.get('patches', []):
+            for patch in patch_names:
                 run(['python3', str(prelink_patch_path(ctx, patch)), str(candidate)], cwd=ctx.tree,
                     log_file=ctx.logs / 'prelink.log')
             success = True
