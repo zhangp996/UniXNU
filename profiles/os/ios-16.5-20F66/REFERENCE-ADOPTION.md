@@ -362,3 +362,32 @@ patched kernel.macho: stage 1 blue bar, stage 2 magenta bar, stage 3 reset 6 s a
 - **boot-refpre4.img**：139,321,344 B，md5 `e840eefcf9ca38485d72f7554487f05a`，
   sha256 `7c63628fd26f7d13c554698fb2562c79442a51bb4a8bf7b47f370e925e95247c`，
   FD 仍 `b5ed8475…`。
+
+## 附录 E：boot-refpre4 的 MMU 里程碑与 boot-refpre5 的 panic 屏幕（2026-12-10）
+
+boot-refpre4（md5 `e840eefc…`）上机：绿条 → 蓝条 → 品红条 → 约 6 秒后自动重启。
+按 `/zh/guide/debugging`，蓝条 = kernel entry（MMU off）已执行，品红条 = 到
+MMU enable 前已执行，6 秒后的复位是 stage 3 探针主动触发的 PSCI SYSTEM_RESET，
+因此 **MMU 已成功打开、内核早期代码在跑**；这是继交接成功后的第二个里程碑。
+之后的停住发生在 MMU 打开后的早期内核路径（未到平台专家/用户态）。
+
+boot-refpre5 只装 panic 屏幕（`--panic-screen --no-reset`，无 stage 3），
+`logs/payload-patch.log`：
+
+```
+patched kernel.macho: stage 1 blue bar, stage 2 magenta bar, no reset probe, panic screen (0xa1f bytes at 0xfffffff0073fa5c0; common funnel at 0xfffffff0072700dc)
+```
+
+- panic 探针 0xA1F 字节放在 0x...A5C0（无 stage 3 时 padding 0xA30 字节），
+  `_panic` 与 `_panic_trap_to_debugger` 公共漏斗都挂上，pan 文本会留在屏幕上。
+- kernel_args：原有 7 项 + `build-tag=refpre5 kextlog=0xfff cs_debug=0x40`。
+- payload 内核副本 55,603,200 B，sha256
+  `3813653675290f15c643c475f31b2893bc4d615bc4fa2f8eb05de68050ee4962`；
+  源 kernel 仍 `5041a6d1…`。
+- ADT 仍 `PackedRAMDisk` + `TrustCache`、`darwinboot-memory-size=0x1_0000_0000`、
+  D22；Data seed 1,032,320 B；trust cache fileset 66,248 B。
+- **boot-refpre5.img**：139,321,344 B，md5 `1699753fb1fbc2e3ec526f09abd8b645`，
+  sha256 `767ddf6e0856f3546da8685a191ad121365f4fa8b01c5fe7a67ad91d47f602c9`，
+  FD 仍 `b5ed8475…`。
+- 预期：panic 文本保留在屏幕，可直接看到停在哪个 provider/阶段（缺 PMGR、
+  存储驱动、AMFI 等）。
