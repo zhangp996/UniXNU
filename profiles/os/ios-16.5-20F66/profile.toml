@@ -95,7 +95,12 @@
 # does not read it (its scripts/unixnu/kernel.py has no such branch and its
 # configuration reference has no row). A profile that relies on this key builds
 # only with the zhangp996/UniXNU fork, never with upstream.
-"patches" = ["scripts/patch-amfi-skip-init.py"]
+# The AMFI ConfigurationSettings skip is diagnostic only: a formal prelink relies on
+# the prelinked PMGR nub satisfying AMFI's init, so it is not applied here. Set
+# UNIXNU_DIAGNOSTIC_AMFI=1 to apply the opt-in diagnostic patch; the mode is part of
+# the prelink key.
+"patches" = []
+"diagnostic_patches" = ["scripts/patch-amfi-skip-init.py"]
 "roots" = [
   "com.apple.AppleFSCompression.AppleFSCompressionTypeZlib",
   "com.apple.driver.AppleARMPlatform",
