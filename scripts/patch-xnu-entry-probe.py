@@ -230,6 +230,19 @@ def assemble_c(source, va, workdir, symbols):
         if not any(base <= address and address + 4 <= base + size for base, size, _, _ in SEGMENTS):
             raise SystemExit(f'Invalid QCOM USB symbol {name}')
         definitions.append(f'-D{macro}={address:#x}UL')
+    # The renderer itself is normal kernel code (device repository
+    # zzz-boot-progress.patch, osfmk/kern/boot_progress.c): the cave only hands
+    # over fmt / variadic slots / fp / the saved register block, so the message,
+    # the frame walk, the registers, the ring tail and the USB flush are not
+    # limited by this padding.  Without the symbol (a kernel without the
+    # framebuffer console) the source keeps its self-contained renderer.
+    renderer = symbols.get('_boot_progress_panic_dump')
+    if renderer is not None and not any(base <= renderer < base + size for base, size, _, _ in SEGMENTS):
+        raise SystemExit('_boot_progress_panic_dump is outside the kernel image')
+    value = renderer or 0
+    definitions.append(f'-DFB_PANIC_DUMP={value:#x}UL')
+    for shift in (0, 16, 32, 48):
+        definitions.append(f'-DFB_PANIC_DUMP{shift // 16}={(value >> shift) & 0xffff:#x}')
     subprocess.run([clang, '--target=aarch64-none-elf', '-ffreestanding', '-fno-builtin', '-fno-stack-protector',
                     '-mgeneral-regs-only', '-fno-pic', '-mcmodel=tiny', '-Oz', f'-DVINFO={VINFO_VA:#x}UL',
                     *definitions, f'-I{font_dir}', '-c', source, '-o', obj], check=True)
@@ -492,7 +505,9 @@ _start:
         if common is None or word(common) in (0, 0xFFFFFFFF):
             raise SystemExit('Common panic funnel is missing; refuse a partially covered panic screen')
         struct.pack_into('<I', data, file_offset(common), branch(common, common_entry))
-        description += f', panic screen ({len(code):#x} bytes at {entry:#x}; common funnel at {common:#x})'
+        where = f'renderer 0x{renderer:x}' if renderer else 'self-contained renderer'
+        description += (f', panic screen ({len(code):#x} bytes at {entry:#x}; '
+                        f'common funnel at {common:#x}; {where})')
     args.kernel.write_bytes(data)
     print(f'patched {args.kernel.name}: stage 1 blue bar, stage 2 magenta bar, {description}')
 

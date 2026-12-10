@@ -1,21 +1,94 @@
-/* Draw a kernel panic message, with its arguments, on the frame buffer, then stop.
+/* Panic entry and the cave-side trampoline.
  *
- * Built freestanding by patch-xnu-entry-probe.py and placed in unused padding
- * of a COPY of the kernel; panic() and its common panic funnel are redirected
- * here. It runs on the kernel's
- * own mapping of the frame buffer. With the board observer it uses the retained
- * GOP mapping prefix; otherwise it uses vinfo.v_baseaddr.
+ * patch-xnu-entry-probe.py places this code in the kernel's unused padding and
+ * redirects panic() and its common panic funnel here.  The renderer itself is
+ * normal kernel code - boot_progress_panic_dump() in osfmk/kern/boot_progress.c,
+ * brought in by the device repository's zzz-boot-progress.patch - so the panic
+ * message, the frame walk, the register block, the kprintf ring tail, the
+ * vm_page counters and the USB flush are no longer limited by the few
+ * kilobytes of padding that used to hold the whole renderer (the frame walk was
+ * dropped when the cave ran out of room, which is why panics arrived as two
+ * lines).
  *
- * panic(fmt, ...) is variadic and the Darwin arm64 ABI passes every variadic
- * argument in an 8-byte stack slot, starting at the stack pointer on entry.
- * A small printf walks the format string over those slots (%s %x %p, with
- * 0-flag, width, precision and l/ll/z). Kernel strings are checked with an
- * active hardware translation query before reading each byte;
- * unmapped/device/user pointers print as pointers. VINFO names that mapping prefix.
+ * The panic entry state is handed over in the Darwin arm64 panic() ABI shape:
+ *   x0 = panic() format string
+ *   x1 = the variadic argument slots (all variadic arguments are on the stack)
+ *   x2 = x29 at panic entry, the caller's frame pointer
+ *   x3 = the x0..x30 block this trampoline saves
+ * panic_trap_to_debugger() hands over the same, with x1 loaded from its
+ * va_list pointer.  A kernel without boot_progress_panic_dump (no framebuffer
+ * console) keeps the self-contained renderer below instead.
  */
 typedef unsigned long u64;
 typedef unsigned int u32;
 typedef unsigned char u8;
+
+#ifndef FB_PANIC_DUMP
+#define FB_PANIC_DUMP 0UL
+#endif
+#ifndef FB_PANIC_DUMP0
+#define FB_PANIC_DUMP0 0
+#define FB_PANIC_DUMP1 0
+#define FB_PANIC_DUMP2 0
+#define FB_PANIC_DUMP3 0
+#endif
+
+#define S_(x) #x
+#define S(x) S_(x)
+
+#if FB_PANIC_DUMP
+
+/* panic(): keep the stack pointer, which addresses the variadic slots. */
+__attribute__((naked, noreturn, section(".text.a_entry"))) void panic_screen (const char *fmt)
+{
+  __asm__ volatile ("mov x1, sp\n\tb panic_screen_main");
+}
+
+/* panic_trap_to_debugger(): its x1 points at the va_list, which is the slot
+ * pointer.  Every call path keeps panic_screen_common's exact shape: the
+ * patcher verifies the `ldr x1, [x1]; b panic_screen_main` pair. */
+__attribute__((naked, noreturn, section(".text.a_common"))) void panic_screen_common (void)
+{
+  __asm__ volatile ("ldr x1, [x1]\n\tb panic_screen_main");
+}
+
+/* Save x0..x30 on the stack (the callee never returns, so the space is ours),
+ * pass fmt / variadic slots / caller fp / register block to the kernel
+ * renderer and stop.  The renderer address comes from the patcher as four
+ * 16-bit chunks so no relocation is needed in the cave. */
+__attribute__((naked, noreturn, section(".text.b_main"))) void panic_screen_main (const char *fmt, const void *args)
+{
+  __asm__ volatile (
+    "msr daifset, #15\n"
+    "sub sp, sp, #256\n"
+    "stp x0, x1, [sp, #0]\n"
+    "stp x2, x3, [sp, #16]\n"
+    "stp x4, x5, [sp, #32]\n"
+    "stp x6, x7, [sp, #48]\n"
+    "stp x8, x9, [sp, #64]\n"
+    "stp x10, x11, [sp, #80]\n"
+    "stp x12, x13, [sp, #96]\n"
+    "stp x14, x15, [sp, #112]\n"
+    "stp x16, x17, [sp, #128]\n"
+    "stp x18, x19, [sp, #144]\n"
+    "stp x20, x21, [sp, #160]\n"
+    "stp x22, x23, [sp, #176]\n"
+    "stp x24, x25, [sp, #192]\n"
+    "stp x26, x27, [sp, #208]\n"
+    "stp x28, x29, [sp, #224]\n"
+    "stp x30, xzr, [sp, #240]\n"
+    "mov x2, x29\n"
+    "mov x3, sp\n"
+    "add x1, sp, #256\n"
+    "movz x8, #" S(FB_PANIC_DUMP0) "\n"
+    "movk x8, #" S(FB_PANIC_DUMP1) ", lsl #16\n"
+    "movk x8, #" S(FB_PANIC_DUMP2) ", lsl #32\n"
+    "movk x8, #" S(FB_PANIC_DUMP3) ", lsl #48\n"
+    "blr x8\n"
+    "1: wfe\n\tb 1b\n");
+}
+
+#else /* !FB_PANIC_DUMP: self-contained renderer for kernels without the console */
 
 struct vc_info {
   u32 v_height, v_width, v_depth, v_rowbytes;
@@ -318,3 +391,5 @@ __attribute__((naked, noreturn, section(".text.a_common"))) void panic_screen_co
 
 #include "Font.h"
 __attribute__((section(".text.z_font"))) const u64 gFont[] = GLYPH_FONT;
+
+#endif /* FB_PANIC_DUMP */
