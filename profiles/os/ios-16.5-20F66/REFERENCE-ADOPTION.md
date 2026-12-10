@@ -210,7 +210,7 @@ sha256 `96f873df1f5b6b39dbc15d23f8ac04585f7c8c7fce687e80c0ff458951737edb`。
 | core `/opt/UniXNU` | `scripts/unixnu/payload.py` | trust cache IMG4 解包 + fileset 包装 |
 | core | `profiles/os/ios-16.5-20F66/REFERENCE-ADOPTION.md` | 本记录 |
 | uefi | `Platforms/OnePlus/instantnoodlepPkg/Library/MemoryMapLib/MemoryMapLib.c` | 换成 10-27 参考源码（46 条） |
-| device | `board.toml` | `owned_memory_size = 0x100000000` |
+| device | `board.toml` | `owned_memory_size = 0x100000000`，`packed_data_ramdisk = true` |
 | device | `porting.toml`、`os-profiles/.../REFERENCE-ADOPTION.md` | 配置/打包记录与产物哈希 |
 
 ## 10. 遗留
@@ -286,3 +286,39 @@ UsbBusDx�
 UsbKbDx�
 UsbMassStorageDx�
 ufpdevicef�
+
+## 附录 C：实机结果与 packed ramdisk 修复（2026-12-10）
+
+上机（boot-refpre v2，md5 30132e08）两行：
+
+```
+DARWINBOOT: used 8659173376 window 4294967296 kernel 69136384 ramdisk 8509934592
+DARWINBOOT: boot refused: Bad Buffer Size; firmware retained
+```
+
+- **4 GiB 窗口成功**：`window=4294967296` 说明 RAM Bank 3
+  (0x1_80000000..0x2_80000000) 的 conventional run 在实机上可用，
+  DarwinBoot 的 AllocatePages(4 GiB) 成立。这是参考表 + 4 GiB 决策的实机结论。
+- **失败在 ramdisk 展开**：当时 `[payload.adt] packed_data_ramdisk=false`，但
+  `--data-ramdisk` 是 DBRDISK1 packed seed（文件 1,032,320 B，逻辑
+  8,589,934,592 B = 8 GiB）。sheng DarwinBoot 在 `KeepPacked=false` 时取
+  `RamdiskExpandedSize`（逻辑 8 GiB）作为 RamdiskBytes，`Used` 变成约 8.66 GB
+  > 4 GiB，触发 `EFI_BAD_BUFFER_SIZE`。
+- **used 口径**：`Used = ALIGN(AddonAddress + AddonSize, 16 KiB) - Address`
+  （Address 是窗口基址），是窗口内的结束偏移，window 本身没有重复计入；
+  8,659,173,376 ≈ kernel 69,136,384 + ramdisk(逻辑) 约 8.51e9–8.59e9 +
+  args/tree/trust/addon 对齐约 80 MB，与算式一致。
+- **修复**：`packed_data_ramdisk=true` → ADT 写 `PackedRAMDisk` 占位（16 B
+  全零）；`KeepPacked=TRUE` 时 DarwinBoot 取
+  `RamdiskBytes = ALIGN(Request->RamdiskSize)`，并向 PackedRAMDisk 槽写
+  `Request->RamdiskSize`。该 size 来自 `UniXNULib/Boot.c` 的
+  `UniXNUReadFile`（EFI 文件实际大小 1,032,320 B），不是 DBRDISK1 的逻辑大小。
+  `payload.py::check_packed_seed` 增加 packed seed/flag 一致性、DBRDISK1
+  header、以及 `size ≤ size_mib` 的 build 断言，防止再次把 packed seed
+  当 dense 传入。
+- **boot-refpre3.img**：139,321,344 B，md5 `e9cca43018897cc5d22082040150252a`，
+  sha256 `1e3e13d3a9c82f9960df7c79d0d2c7e503e64df90dc2ae595a87e675c03c02c0`；
+  payload `scratch-data.img` 1,032,320 B，`unixnu.toml` initrd =
+  `Payloads/scratch-data.img`，ADT `PackedRAMDisk` + `TrustCache`，
+  `darwinboot-memory-size=0x1_0000_0000`；FD 仍 `b5ed8475…`，
+  trust cache fileset 66,248 B / `96f873df…`。

@@ -136,6 +136,39 @@ def check_data_input(ctx, data):
                     'persistent Data still needs its original seed to publish the volume')
 
 
+def check_packed_seed(ctx, data):
+    """Keep a DBRDISK1 seed packed and bound its file size to the payload.
+
+    With packed_data_ramdisk false, DarwinBoot expands the seed's logical size into the
+    window (8 GiB here) and refuses the handoff with EFI_BAD_BUFFER_SIZE. Packed mode
+    copies Request->RamdiskSize, which UniXNUReadFile reads from the file itself, so
+    guard the flag/seed pair and assert the file still fits the payload volume.
+    """
+    spec = ctx.board.get('payload', {})
+    adt = spec.get('adt', {})
+    head = data.read_bytes()[:32]
+    is_packed = len(head) >= 32 and head[:8] == b'DBRDISK1'
+    flag = bool(adt.get('packed_data_ramdisk'))
+    if not flag:
+        if is_packed:
+            raise Error('--data-ramdisk is a DBRDISK1 packed seed but [payload.adt] packed_data_ramdisk is false; '
+                        'DarwinBoot would expand its logical size into the window and fail with Bad Buffer Size')
+        return
+    if not is_packed:
+        raise Error('packed_data_ramdisk is true but --data-ramdisk is not a DBRDISK1 packed seed')
+    version = int.from_bytes(head[8:12], 'little')
+    page = int.from_bytes(head[12:16], 'little')
+    logical = int.from_bytes(head[16:24], 'little')
+    count = int.from_bytes(head[24:32], 'little')
+    size = data.stat().st_size
+    if version != 1 or page != 4096 or logical == 0 or logical % 4096:
+        raise Error(f'--data-ramdisk: unsupported DBRDISK1 header (version {version}, page {page}, logical {logical})')
+    if size > int(spec.get('size_mib', 192)) * 1024 * 1024:
+        raise Error(f'packed Data seed {size} B does not fit the {spec.get("size_mib")} MiB payload')
+    log(f'packed Data seed: {size} B file, {logical} B logical ({count} extents); '
+        f'DarwinBoot fills PackedRAMDisk with the file size, not the logical size')
+
+
 def check_native_root(kernel, arguments, vmm_present=False):
     """Refuse the known bare-metal AMFI panic before the volume is written.
 
@@ -224,6 +257,8 @@ def build(ctx, kernel=None):
     check_data_input(ctx, data)
     if data and not data.is_file():
         raise Error(f'Data ramdisk not found: {data}')
+    if data:
+        check_packed_seed(ctx, data)
     if getattr(args, 'skip_setup', False):
         if not data:
             raise Error('--skip-setup edits the Data seed: pass the original one with --data-ramdisk FILE')
