@@ -88,8 +88,23 @@ if [ "$BOOT_PROGRESS" != 0 ] && [ "$BOOT_PROGRESS" != 1 ]; then
   echo 'XNU_BOOT_PROGRESS must be 0 or 1' >&2
   exit 1
 fi
-if [ "$BOOT_PROGRESS" = 1 ]; then
-  # The board diagnostics use the UFS/owner-root paths; they do not touch the Virtio block driver.
+FB_CONSOLE=${XNU_FB_CONSOLE:-0}
+if [ "$FB_CONSOLE" != 0 ] && [ "$FB_CONSOLE" != 1 ]; then
+  echo 'XNU_FB_CONSOLE must be 0 or 1' >&2
+  exit 1
+fi
+if [ "$FB_CONSOLE" = 1 ] && [ "$BOOT_PROGRESS" != 1 ]; then
+  echo 'XNU_FB_CONSOLE requires XNU_BOOT_PROGRESS=1' >&2
+  exit 1
+fi
+# Boards that vendored UniXNU-sheng's full renderer build it as an external
+# archive.  A board whose kernel patch carries its own console
+# (osfmk/kern/boot_progress.c) must not link both: two definitions of the
+# boot_progress_* ABI would collide.
+BOOT_RENDERER=$(ls kits/*/BootProgress.c 2>/dev/null | head -n 1 || true)
+if [ "$BOOT_PROGRESS" = 1 ] && [ -n "$BOOT_RENDERER" ]; then
+  # The sheng renderer reports the UFS/owner-root counters; it does not touch the
+  # Virtio block driver.
   if [ "${XNU_NATIVE_UFS:-0}" != 1 ] || [ "${XNU_OWNER_ROOT_AUDIT:-0}" != 1 ] || \
      [ "${XNU_SOURCE_CORECRYPTO14:-0}" != 1 ]; then
     echo 'Boot progress requires the audited UFS/owner-root and source-corecrypto build' >&2
@@ -97,15 +112,16 @@ if [ "$BOOT_PROGRESS" = 1 ]; then
   fi
   python3 scripts/build-boot-progress.py
 fi
-python3 - "$BOOT_PROGRESS" <<'PY'
+python3 - "$BOOT_PROGRESS" "$FB_CONSOLE" <<'PY'
 from pathlib import Path
 import hashlib, sys
-mode = sys.argv[1]
+mode, fb = sys.argv[1], sys.argv[2]
 out = Path('build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837')
 stamp = out / '.boot-progress-mode'
-identity = mode + ':' + (hashlib.sha256(Path('build/boot-progress/libBootProgress.a').read_bytes()).hexdigest() if mode == '1' else 'disabled')
+archive = Path('build/boot-progress/libBootProgress.a')
+identity = mode + ':' + fb + ':' + (hashlib.sha256(archive.read_bytes()).hexdigest() if mode == '1' and archive.is_file() else 'in-kernel' if mode == '1' else 'disabled')
 if not stamp.exists() or stamp.read_text() != identity:
-    for directory, names in [('osfmk', ['arm_init','startup','video_console','serial_console','sleh']),
+    for directory, names in [('osfmk', ['arm_init','startup','video_console','serial_console','sleh','boot_progress']),
                              ('bsd', ['bsd_init','kern_exec','kern_exit']), ('pexpert', ['pe_kprintf'])]:
         for name in names:
             (out / directory / 'DEVELOPMENT' / (name + '.o')).unlink(missing_ok=True)
@@ -614,6 +630,21 @@ EXTRA_MAKE_ARGS+=("debug.o_CFLAGS_ADD=$QCOM_USB_DEBUG_FLAGS")
 EXTRA_MAKE_ARGS+=("printf.o_CFLAGS_ADD=$QCOM_USB_DEBUG_FLAGS")
 EXTRA_MAKE_ARGS+=("serial_console.o_CFLAGS_ADD=$QCOM_USB_DEBUG_FLAGS")
 EXTRA_MAKE_ARGS+=("serial_general.o_CFLAGS_ADD=$QCOM_USB_DEBUG_FLAGS")
+# The kernel make reads per-file <unit>.o_CFLAGS_ADD, not the global CFLAGS_EXTRA
+# (see the QcomXnuUsbDebug note above).  Both boot-progress switches therefore go
+# to the units the patch touches and to osfmk/kern/boot_progress.c itself.
+BOOT_PROGRESS_FLAGS="-DXNU_BOOT_PROGRESS=$BOOT_PROGRESS -DXNU_FB_CONSOLE=$FB_CONSOLE"
+for BP_UNIT in arm_init startup video_console serial_console pe_kprintf bsd_init kern_exec sleh kern_exit boot_progress; do
+  BP_FOUND=0
+  for BP_INDEX in "${!EXTRA_MAKE_ARGS[@]}"; do
+    case "${EXTRA_MAKE_ARGS[$BP_INDEX]}" in
+      "$BP_UNIT.o_CFLAGS_ADD="*) EXTRA_MAKE_ARGS[$BP_INDEX]="${EXTRA_MAKE_ARGS[$BP_INDEX]} $BOOT_PROGRESS_FLAGS"; BP_FOUND=1 ;;
+    esac
+  done
+  if [ "$BP_FOUND" = 0 ]; then
+    EXTRA_MAKE_ARGS+=("$BP_UNIT.o_CFLAGS_ADD=$BOOT_PROGRESS_FLAGS")
+  fi
+done
 QCOM_USB_DEBUG_STAMP=$ROOT/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/.qcom-usb-debug-mode
 if [ "$(cat "$QCOM_USB_DEBUG_STAMP" 2>/dev/null || echo 0)" != "$QCOM_USB_DEBUG" ]; then
   for QCOM_UNIT in pexpert/DEVELOPMENT/pe_kprintf osfmk/DEVELOPMENT/debug osfmk/DEVELOPMENT/printf \
@@ -832,7 +863,7 @@ PY_BINDINGS
     KERNEL_ARCHIVE_DEPENDENCIES="$KERNEL_ARCHIVE_DEPENDENCIES $QCOM_USB_DEBUG_ARCHIVE"
   fi
   # Optional extra link inputs (e.g. a stub for an unselected offline probe hook).
-  if [ "$BOOT_PROGRESS" = 1 ]; then
+  if [ "$BOOT_PROGRESS" = 1 ] && [ -f "$ROOT/build/boot-progress/libBootProgress.a" ]; then
     KERNEL_EXTRA_ARCHIVES="$KERNEL_EXTRA_ARCHIVES -Wl,-force_load,$ROOT/build/boot-progress/libBootProgress.a"
     KERNEL_ARCHIVE_DEPENDENCIES="$KERNEL_ARCHIVE_DEPENDENCIES $ROOT/build/boot-progress/libBootProgress.a"
   fi
@@ -878,7 +909,17 @@ if not stamp.exists() or stamp.read_text() != identity:
     directory.mkdir(parents=True, exist_ok=True)
     stamp.write_text(identity)
 PY
-EXTRA_CFLAGS="$EXTRA_CFLAGS -DXNU_BOOT_PROGRESS=$BOOT_PROGRESS"
+EXTRA_CFLAGS="$EXTRA_CFLAGS -DXNU_BOOT_PROGRESS=$BOOT_PROGRESS -DXNU_FB_CONSOLE=$FB_CONSOLE"
+# UFS experiment: leave only the known IOStorageFamily C++ imports undefined and let the
+# prelink bind them (per-symbol, instead of the global dynamic_lookup that ld64 rejects).
+if [ "${XNU_NATIVE_UFS:-0}" = 1 ]; then
+  if ! grep -q "XNU_UFS_UNDEFINED_IMPORTS" .cache/xnu-work/makedefs/MakeInc.def; then
+    printf '%s\n' '' 'LDFLAGS_KERNEL += -Wl,-U,__ZTV20IOBlockStorageDevice -Wl,-U,__ZNK20IOBlockStorageDevice11getPropertyEPK8OSSymbol -Wl,-U,__ZN20IOBlockStorageDeviceD2Ev -Wl,-U,__ZN20IOBlockStorageDeviceC2EPK11OSMetaClass -Wl,-U,__ZN20IOBlockStorageDevice10gMetaClassE # XNU_UFS_UNDEFINED_IMPORTS' >> .cache/xnu-work/makedefs/MakeInc.def
+  fi
+fi
+if [ "${XNU_NATIVE_UFS:-0}" = 1 ]; then
+  printf '%s\n' '' 'LDFLAGS_KERNEL += -Wl,-U,__ZTV20IOBlockStorageDevice -Wl,-U,__ZNK20IOBlockStorageDevice11getPropertyEPK8OSSymbol -Wl,-U,__ZN20IOBlockStorageDevice10gMetaClassE -Wl,-U,__ZN20IOBlockStorageDevice11requestIdleEv -Wl,-U,__ZN20IOBlockStorageDevice13doSetPriorityEP26IOBlockStorageDeviceExtentjh -Wl,-U,__ZN20IOBlockStorageDevice13setPropertiesEP8OSObject -Wl,-U,__ZN20IOBlockStorageDevice20doGetProvisionStatusEyyPjP35IOBlockStorageProvisionDeviceExtenty -Wl,-U,__ZN20IOBlockStorageDevice4initEP12OSDictionary -Wl,-U,__ZN20IOBlockStorageDevice7doUnmapEP26IOBlockStorageDeviceExtentjj -Wl,-U,__ZN20IOBlockStorageDeviceC2EPK11OSMetaClass -Wl,-U,__ZN20IOBlockStorageDeviceD2Ev # XNU_UFS_UNDEFINED_IMPORTS' >> .cache/xnu-work/makedefs/MakeInc.def
+fi
 make -C .cache/xnu-work "${XNU_BUILD_TARGET:-build}" SDKROOT="${XNU_SDKROOT:-iphoneos}" ARCH_CONFIGS=ARM64 \
   MACHINE_CONFIGS=BCM2837 KERNEL_CONFIGS=DEVELOPMENT \
   ARCH_STRING_FOR_CURRENT_MACHINE_CONFIG="$XNU_ARCH_STRING" LARGE_MEMORY_DEFINE=-UARM_LARGE_MEMORY \
