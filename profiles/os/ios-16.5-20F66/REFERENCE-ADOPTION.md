@@ -963,3 +963,68 @@ Image4 policy、CPU compatible、pram/embedded、panic 屏幕全部保留。
 
 - **boot-refpre12.img**：139,321,344 B，md5 `0ec04d6bf99319c5010be8b8ce9345a9`，
   sha256 `7c902ab36b44a3c7f764cd5d59df6d17622bf830559c6ebd54be95646e0610be`。
+
+## 附录 P：0x4A80038 未定义指令与 boot-refpre13（2026-12-10）
+
+### 符号化
+
+| frame | 符号 |
+| --- | --- |
+| pc 0xFFFFFFF004A80038 | `IOAESAccelerator::IOAESAccelerator(OSMetaClass const*)`（符号表类型 A/absolute） |
+| 0xFFFFFFF00799C9A4 | `NativeAES::MetaClass::alloc()+0x30` |
+| 0xFFFFFFF00785D0C8 | `OSMetaClass::allocClassWithName(OSSymbol const*)+0x68` |
+| 0xFFFFFFF0078CA5D4 | `IOService::probeCandidates(OSOrderedSet*)+0x6ac` |
+| 0xFFFFFFF0078C4848 | `IOService::doServiceMatch(unsigned int)+0x2dc` |
+| 0xFFFFFFF0078CCD88 | `_IOConfigThread::main(void*, int)+0x1d8` |
+| 0xFFFFFFF0073F8E80 | `handle_uncategorized+0x1f0` |
+| 0xFFFFFFF0073F7E44 | `sleh_synchronous+0x264` |
+| 0xFFFFFFF0073F75A4 | `fleh_synchronous+0x28` |
+| 0xFFFFFFF0073FC4A0 | `Call_continuation+0x40` |
+
+pc 在 `__PLK_TEXT_EXEC`（VM 0xFFFFFFF004A00000 起，文件偏移 0x1B2C038），
+**该处 64 字节全为 0**；调用链是 IOConfigThread → doServiceMatch →
+probeCandidates → OSMetaClass::allocClassWithName → NativeAES::MetaClass::alloc
+→ NativeAES 构造 → 基类 `IOAESAccelerator` 构造。`NativeAES` 是工程自带的
+`drivers/SoftwareAES`（KernelConfigTables 里 `IOClass = NativeAES;
+IOProviderClass = IOResources` 的内置 service），`IOAESAccelerator` 在
+`com.apple.iokit.IOCryptoAcceleratorFamily`。
+
+### 指令级
+
+```
+fffffff00799c9d8 <__ZN9NativeAESC1Ev>:
+  ...
+fffffff00799c9f4: bl 0xfffffff004a80038 <__ZN16IOAESAcceleratorC2EPK11OSMetaClass>
+```
+
+这是 `NativeAES::NativeAES()` 里的基类构造函数直调，BL 的立即数仍然编码
+**原始地址 0x4A80038**；该地址在本次 prelink 输出的 `__PLK_TEXT_EXEC` 里是零页，
+所以 instr=0。`kernel.json` 的 `instruction_relocation_complete=false`，
+`bindings`（65,319 条）里没有 site=0x799C9F4 / target=0x4A80038 的条目；
+`com.apple.kec.corecrypto` 与 `com.apple.iokit.IOCryptoAcceleratorFamily` 本来
+就都在 `[kernel.prelink] roots`（29 项）里。
+
+### 判断
+
+**prelink 的指令重定位不完整**，不是运行时 provider 顺序问题，也不是 roots 或
+ADT 缺项：x0 不是"属性 NULL"，而是一条静态 BL 直接跳进零页；两个 kext 都在闭包
+里、都有 emitter extent，只是这条 kernel→component 的分支没被改写。实验性的
+prelink 候选本来就把 `instruction_relocation_complete` 记为 false。
+
+### 修复（本轮）
+
+短期：在 `configs/instantnoodlep_defconfig` 里 `# CONFIG_XNU_NATIVE_AES is not
+set`，让 KernelConfigTables 的 `#if XNU_NATIVE_AES` 个性不注册、软件 AES 驱动
+不 force-load；重新构建内核后 NativeAES 符号数 0、`IOClass ... NativeAES` 字符串
+0、`bl 0x4a80038` 引用 0，因此不会再走到这条未重定位分支。
+长期：给 XnuPrelink 增加 kernel→component 的 BL/PC-relative 重定位后再打开
+NativeAES（或在 SoftwareAES 侧改成运行期绑定），否则这条调用会一直是零页。
+
+- 新内核：md5 `4ba2efe07de8a38df2a80d8dd4feff4a`，sha256
+  `c224d03c66836318e021b14cdd2c05bc349bde78d321ddff573ec81c5113e128`。
+- **boot-refpre13.img**：139,321,344 B，md5 `221d76aa980ba9a19c43ad6dc33a7d27`，
+  sha256 `4f2fcf60d362cd2d97c486589f6b9ee8ed7a1740c57bcd31798dd90e41556f00`。
+- ADT 不变：Image4 五个 u32 + mix-n-match-prevention-status + boot-manifest-hash +
+  BNCH + pram + embedded-panic-log-size、cpu0-3 a55 / cpu4-7 a77、参考形状 intc、
+  无 interrupts/interrupt-parent。payload 内核副本 sha256
+  `9c4db02c5e908d76c4d5a729ab4d259d8b05f3db619e19b4d9792497d0be1b73`。
