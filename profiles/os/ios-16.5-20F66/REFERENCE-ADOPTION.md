@@ -391,3 +391,71 @@ patched kernel.macho: stage 1 blue bar, stage 2 magenta bar, no reset probe, pan
   FD 仍 `b5ed8475…`。
 - 预期：panic 文本保留在屏幕，可直接看到停在哪个 provider/阶段（缺 PMGR、
   存储驱动、AMFI 等）。
+
+## 附录 F：boot-refpre5 无 panic 文本的原因与 boot-refpre6 的单点二分（2026-12-10）
+
+boot-refpre5（md5 `1699753f…`）上机：绿 → 蓝 → 品红 → 约 6 秒后 900E，**没有任何
+panic 文本**。payload-patch.log 明确是 `no reset probe`（stage 3 未安装），
+kernel_args 里也没有任何 reset 参数，所以 6 秒复位来自内核侧（XNU panic 的自动
+重启或异常复位），不是 stage 3 残留。
+
+### panic 屏幕为什么画不出
+
+- `.config` 里 **没有** `CONFIG_XNU_DT_PANIC_REGION`（0 条）。
+- ADT `/chosen` **没有** `embedded-panic-log-size`，也没有 `pram` 节点/`reg`
+  （参考 ADT 两者都有：`pram reg = 0x9F400000/0x800000`，
+  `embedded-panic-log-size = 0x800`）。
+- 构建使用 `MACHINE_CONFIGS=BCM2837`（`scripts/build-xnu-4k-baseline.sh:148`），
+  即 `ARM64_BOARD_CONFIG_BCM2837`，`pexpert/arm64/BCM2837.h` 把
+  `PLATFORM_PANIC_LOG_PADDR` 定义为 **0x3C0FC000**。在 `XNU_DT_PANIC_REGION`
+  未开时，`pexpert/arm/pe_init.c::check_for_panic_log()` 走非 DT 分支：
+  `ml_io_map_wcomb(0x3C0FC000, 16 KiB)` 后读一个字并 bzero 16 KiB。
+  SM8250 上该地址不是 RAM；fuxi 的 xnu-10063 记录里这正是
+  `PE_create_console` 处的停机点，开 `XNU_DT_PANIC_REGION` 后到 bsd_init。
+  这是本板 MMU 打开后停机的**首要嫌疑**（`_arm_init` 的第 45 个调用）。
+- panic 屏幕本身（`scripts/xnu-panic-screen.c`）用 `vinfo` 在 framebuffer 上画；
+  在 `PE_create_console`/`machine_startup` 建立 console/video 记录之前
+  `vinfo` 无效，所以即使 panic 也不会出字。**结论：当前停点早于 console，
+  panic 屏幕不可用；必须用 reset-after 二分。**
+- 想用 DT panic 区（同时让 panic 文本可存）需要内核重编：开
+  `CONFIG_XNU_DT_PANIC_REGION`，并在 ADT 加 `pram` 节点
+  （`reg = <0x9F400000 0x80000>`，即内存表里的 Panic Log 区）与
+  `/chosen embedded-panic-log-size`（≤ reg 大小，参考值 0x800）。本次未改内核。
+
+### `_arm_init` 的早期调用路径（kernel.macho 符号表，供每次一个二分）
+
+| # | call VA | symbol | # | call VA | symbol |
+| --- | --- | --- | --- | --- | --- |
+| 15 | 0xfffffff0079afc34 | _ml_parse_cpu_topology | 42 | 0xfffffff0079afe64 | _serial_set_on_demand |
+| 18 | 0xfffffff0079afca0 | _thread_bootstrap | 44 | 0xfffffff0079afe94 | _switch_to_serial_console |
+| 20 | 0xfffffff0079afcb4 | _cpu_bootstrap | 45 | 0xfffffff0079afea4 | **_PE_create_console（首要嫌疑）** |
+| 21 | 0xfffffff0079afcb8 | _rtclock_early_init | 46 | 0xfffffff0079afeac | _PE_init_printf |
+| 23 | 0xfffffff0079afcc8 | _kernel_startup_bootstrap | 47 | 0xfffffff0079afeb4 | _cpu_machine_idle_init |
+| 24 | 0xfffffff0079afccc | _timer_call_init | 48 | 0xfffffff0079afec4 | _PE_init_platform |
+| 25 | 0xfffffff0079afcd0 | _cpu_init | 49 | 0xfffffff0079afed8 | _ml_map_cpu_pio |
+| 26 | 0xfffffff0079afcd4 | _processor_bootstrap | 50 | 0xfffffff0079afee0 | _cpu_timebase_init |
+| 31 | 0xfffffff0079afd5c | **_arm_vm_init（refpre6）** | 51 | 0xfffffff0079afee4 | _kptimer_curcpu_up |
+| 32 | 0xfffffff0079afd70 | _patch_low_glo | 52 | 0xfffffff0079afee8 | _PE_init_cpu |
+| 33 | 0xfffffff0079afd74 | _PE_consistent_debug_inherit | 53 | 0xfffffff0079afef0 | _fiq_context_init |
+| 34 | 0xfffffff0079afd78 | _serial_init | 57 | 0xfffffff0079aff74 | _early_random |
+| 35 | 0xfffffff0079afd84 | _kernel_startup_initialize_upto | 58 | 0xfffffff0079aff90 | _machine_startup |
+
+（`_kernel_bootstrap`/`_vstart`/`_bsd_init` 不在 `_arm_init` 的直接 `bl` 里，
+reset-after 不能用；完整 66 条调用见本次记录的数据。）
+
+建议顺序（refpre6 之后每次一个）：`_serial_init` → `_kernel_startup_initialize_upto`
+→ **`_PE_create_console`**（若前面的都过，这里按 BCM2837 证据最可能停）→
+`_PE_init_printf` → `_machine_startup`。
+
+### boot-refpre6
+
+- `panic_screen = false`，`entry_probe_reset_delay = 6`，
+  `entry_probe_reset_after = "_arm_vm_init"`（`--in _arm_init --occurrence 1`）。
+- payload-patch.log：
+  `patched kernel.macho: stage 1 blue bar, stage 2 magenta bar, stage 4 reset after call #1 to _arm_vm_init in _arm_init (at 0xfffffff0079afd5c)`
+- payload 内核副本 sha256
+  `eedf0a8cefa347ad9c1b9a6c9353b02d4968406c502bc04ff2e2b826126c5407`；
+  ADT 仍 PackedRAMDisk + TrustCache、4 GiB、D22。
+- **boot-refpre6.img**：139,321,344 B，md5 `570fc9085ff273435217041fc5be44e2`，
+  sha256 `b9fdecb967b485e9978452cb929de7c80d3ee1f427ce3961f0ad9e638436f7be`。
+- 判读：品红后 6 秒复位 = 已过 `_arm_vm_init`；品红后立即 900E = 未过。
