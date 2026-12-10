@@ -867,3 +867,99 @@ Image4 policy、CPU compatible、pram/embedded、panic 屏幕全部保留。
 
 - **boot-refpre11.img**：139,321,344 B，md5 `b25845c8326f19356e084e39224da2b4`，
   sha256 `e5579de4eb8040c4e8094f036ad31f625e9ff83d6acea394e05be450fd67c6c1`。
+
+## 附录 O：0x78BADEC 空指针的指令级定位与 boot-refpre12（2026-12-10）
+
+### 先纠正一个前提
+
+`pc 0xFFFFFFF0078BADEC` 不在 AppleARMPlatform/AppleARMCPU 的 __TEXT，而在
+**内核** `__TEXT_EXEC`：文件偏移 0x8B6DEC（段 VM 0xFFFFFFF00722C000，文件
+0x228000）。它对应 `IODTGetICellCounts(IORegistryEntry*, UInt32*, UInt32*)+0x2c`；
+`lr 0xFFFFFFF0078B910C` 是 `IODTMapInterruptsSharing+0x290`（`IODTMapOneInterrupt`
+被内联进来）。所以这不是 kext 在解析 CPU 属性，而是 IOKit 在把 ADT 装成
+IODeviceTree 时映射中断。
+
+### 指令窗口（pc 前后，节选）
+
+```
+fffffff0078bade0: mov  x20, x0                 ; regEntry
+fffffff0078bade4: adrp x8, 0xfffffff007a99000
+fffffff0078bade8: ldr  x1, [x8, #0x3b8]        ; gIODTInterruptCellKey = "#interrupt-cells"
+fffffff0078badec: ldr  x8, [x0]                ; <<< far=0：x0 == 0，读 [x0]
+fffffff0078badf0: ldr  x8, [x8, #0x138]        ; getProperty 虚表槽
+fffffff0078badf4: blr  x8
+```
+
+调用点（同一函数内、`IODTMapOneInterrupt` 内联代码）：
+
+```
+fffffff0078b9090: ldr  x8, [x19]               ; regEntry
+fffffff0078b9094: ldr  x8, [x8, #0x118]        ; getProperty
+fffffff0078b909c: adrp x1, 0xfffffff00711c000
+fffffff0078b90a0: add  x1, x1, #0x660          ; "interrupt-controller"
+fffffff0078b90a4: blr  x8
+fffffff0078b90a8: cbz  x0, 0x...90b4           ; 没有 interrupt-controller → 走父节点
+fffffff0078b90ac: mov  x26, #0                 ; 有 interrupt-controller 但没有 interrupt-parent
+fffffff0078b90b0: b    0x...90f8
+fffffff0078b90f8: stur xzr, [x29, #-0x60]
+fffffff0078b90fc: sub  x1, x29, #0x58          ; &icells
+fffffff0078b9100: sub  x2, x29, #0x54          ; &acells
+fffffff0078b9104: mov  x0, x26                 ; <<< parent = NULL
+fffffff0078b9108: bl   0xfffffff0078badc0     ; IODTGetICellCounts
+fffffff0078b910c: ldur w22, [x29, #-0x54]      ; lr
+```
+
+`x26` 的三个来源（对应源码 `IODTFindInterruptParent`）：0x78B90F4 的
+FindPHandle 结果（解析不到 phandle 时为 NULL）、0x78B90AC 的显式 0
+（节点有 `interrupt-controller` 但没有 `interrupt-parent`）、0x78B915C 的 0。
+无论哪条，`x0=0` 被直接传给 `IODTGetICellCounts`，后者第一句
+`regEntry->getProperty(...)` 就是 `ldr x8,[x0]`。
+
+### 函数内字符串常量（adrp/add 解析）
+
+| 地址 | 字符串 |
+| --- | --- |
+| 0xFFFFFFF00711C660 | `interrupt-controller`（0x78B909C 引用） |
+| 0xFFFFFFF007118258 | `#interrupt-cells`（经全局 gIODTInterruptCellKey，0x78BADE8 加载） |
+| 0xFFFFFFF00711811F | `#address-cells` |
+| 0xFFFFFFF007118233 | `interrupt-parent` |
+| 0xFFFFFFF00711C584 | `/opt/.../xnu-work/iokit/Kernel/IODeviceTreeSupport.cpp` |
+| 0xFFFFFFF00711C696 | `unexpected %s:%d` |
+
+另有一批通过 `ldr x1,[gIODT*]` 间接取的键（0xFFFFFFF007A993B8/0xFFFFFFF007A99388/
+0xFFFFFFF007A99020 等），不是本函数直接 adrp 的字面量。
+
+### 结论：不是“属性缺失返回 NULL 后解引用”，是“中断父节点/provider 未解析”
+
+`x0` 是 **IORegistryEntry* 父节点指针**，不是属性值。它由
+`IODTFindInterruptParent()` 给出：
+
+- 节点有 `interrupt-controller` 但没有 `interrupt-parent` → 源码 544-545 行
+  显式 `parent = NULL`（对应 0x78B90AC）；
+- 有 `interrupt-parent` 但 `FindPHandle(phandle)` 查不到 → NULL（对应 0x78B90F4）。
+  `AddPHandle` 只登记同时有 `#interrupt-cells` 和 **`AAPL,phandle`** 的节点
+  （gIODTPHandleKey 就是 `AAPL,phandle`），我们之前只发普通 `phandle`。
+
+我们旧版 `/arm-io/intc` 正好两条都占：带 `interrupts`（GIC maintenance PPI）
++ `interrupt-controller` + 自引用 `interrupt-parent = <1>` + 普通 `phandle`，
+所以 `FindPHandle(1)` 返回 NULL，`IODTGetICellCounts(NULL)` 就挂了。
+实机刷的 refpre11 **bf0e5398** 就是这版旧形状；我上一版 intc 对齐的
+**b25845c8** 还没上机。
+
+### 精确修复
+
+两选一，本轮采用 (a)：
+
+- (a) 让 intc 与参考 ADT 完全一致：`#interrupt-cells=4`、
+  `redistributor-stride=0x20000`、**删掉 interrupts 与 interrupt-parent**。
+  参考 GIC 本来就没有 `interrupts`，`IODTMapInterruptsSharing` 第一句
+  `getProperty("interrupts")` 为 NULL 就直接返回，不会进入映射，也就不可能
+  传 NULL。ADT 里现在没有任何 `interrupts`/`interrupt-parent`（只剩 intc 的
+  `interrupt-controller`），实测 `interrupt props: []`。
+- (b) 若将来必须保留 interrupts，则给控制器发 `AAPL,phandle`（而不是只发
+  `phandle`），让 `AddPHandle` 登记、`FindPHandle` 能解析；这一条留作后续。
+
+Image4 policy、CPU compatible、pram/embedded、panic 屏幕全部保留。
+
+- **boot-refpre12.img**：139,321,344 B，md5 `0ec04d6bf99319c5010be8b8ce9345a9`，
+  sha256 `7c902ab36b44a3c7f764cd5d59df6d17622bf830559c6ebd54be95646e0610be`。
