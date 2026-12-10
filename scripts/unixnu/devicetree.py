@@ -376,7 +376,26 @@ def generate(dtb, config, *, unique_chip_id=None, data=False, trust=False, addon
     mappings += [('TrustCache', bytes(16))] if trust else []
     mappings += [('GpuAddon', bytes(16))] if addon else []
     mappings += [('RootPolicies', bytes(16))] if root_policies else []
+    panic_region = options.get('panic_log_region')
+    if panic_region:
+        base_text, _, size_text = str(panic_region).partition(':')
+        try:
+            base, region_size = int(base_text, 0), int(size_text, 0)
+        except ValueError:
+            raise Error('ADT panic log region must be BASE:SIZE in hex')
+        if base % 0x1000 or region_size % 0x1000 or region_size < 0x1000:
+            raise Error('ADT panic log region must be whole 4 KiB pages')
+        # The size itself comes from the OS profile's [adt.chosen.u32]; emit only the
+        # matching root "pram" node here so the property is not duplicated.
+        declared = platform.get('chosen', {}).get('u32', {}).get('embedded-panic-log-size')
+        if declared is None:
+            raise Error('panic_log_region requires [adt.chosen.u32] embedded-panic-log-size')
+        if not 0 < int(declared) <= region_size:
+            raise Error('ADT embedded-panic-log-size must fit the panic log region')
     children = [node('chosen', chosen, [node('memory-map', mappings), node('manifest-properties'), *chosen_children])]
+    if panic_region:
+        # XNU's check_for_panic_log() looks up the root node "pram" and reads its reg.
+        children.append(node('pram', [('reg', struct.pack('<QQ', base, region_size))]))
     cpus = next((entry for entry in root.children if entry.name == 'cpus'), None)
     if cpus is None:
         raise Error('Hardware DTS requires /cpus')

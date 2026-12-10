@@ -490,3 +490,46 @@ boot-refpre7 按“每次一个符号”直接打 `_arm_init` 第 45 个调用
   将读 ADT `pram` + `/chosen embedded-panic-log-size` 而不是 BCM2837 固定地址；
   我们目前 ADT 还没有这两个属性，届时需要一起补 `pram reg = 0x9F400000/0x80000`
   与 `embedded-panic-log-size = 0x800`，否则 DT 分支会在缺属性时直接 return。
+
+## 附录 H：DT_PANIC_REGION 内核汇合与 boot-refpre8 的 15 秒去歧义（2026-12-10）
+
+### 内核线已汇合
+
+- `out/.../.config` 现有 `CONFIG_XNU_DT_PANIC_REGION=y`；内核
+  `kernel.macho` 为 55,603,200 B、sha256
+  `2630bd6bdda21ee33a6074d48cb862b2e7f491e6fc7572ca8c39763314f84966`
+  （不再是 `5041a6d1…`）。
+- ADT 侧接上 DT panic 区：`[payload.adt] panic_log_region = "0x9F400000:0x800000"`
+  在根节点生成 `pram { reg = <0x9F400000 0x800000> }`；`/chosen`
+  `embedded-panic-log-size = 0x800` 由 OS profile 的 `[adt.chosen.u32]` 提供
+  （最初生成器又追加了一次，导致属性重复；已改成只生成 pram，并校验 profile 值
+  ≤ reg 大小）。内核 `check_for_panic_log()` 因此走 DT 分支：读 `pram` 的 `reg`、
+  用 `embedded-panic-log-size`（0x800）在 0x9F400000 映射，而不是 BCM2837 的
+  0x3C0FC000。
+
+### refpre7 的复位到底是什么
+
+- stage 4 的补丁只在调用点插入一段 cave：先执行原 `bl`，再用 `cntpct` 等
+  6 秒，然后 `SMC #0`（PSCI SYSTEM_RESET, 0x84000009）并 WFE。它**不改写**
+  panic 复位路径；refpre7 也没有装 panic screen。
+- 但 refpre7 的 stage-4 延时正好是 6 秒，而 XNU panic 的自动重启也在 5–6 秒，
+  900E 又是崩溃屏而不是干净 fastboot，所以“6 秒后复位”无法区分
+  “stage 4 主动复位”与“内核 panic 自动复位”。这正是 refpre8 把延时改成
+  15 秒的原因。
+
+### boot-refpre8
+
+- `entry_probe_reset_after = "_PE_create_console"`、
+  `entry_probe_reset_delay = 15`、`build-tag=refpre8`，其余同 refpre6/7。
+- payload-patch.log：
+  `patched kernel.macho: stage 1 blue bar, stage 2 magenta bar, stage 4 reset after call #1 to _PE_create_console in _arm_init (at 0xfffffff0079aff6c)`
+- payload 内核副本 sha256
+  `88a49f24e264c21ab96d5382cae4f394be698aad66ed6b46c465edf099f04696`
+  （源 kernel 2630bd6b…）；ADT 12996 B，含 pram + embedded-panic-log-size，
+  PackedRAMDisk + TrustCache、4 GiB、D22 不变。
+- **boot-refpre8.img**：139,321,344 B，md5 `faf6f600823609866e57d3fa7f79b5e6`，
+  sha256 `9fb3f3136e589354ad67349b5ffb7a9e4a3ea9f86012d22793347e24163909a5`。
+- 判读：约 **15 秒后干净重启**（回 fastboot）= `_PE_create_console` 已返回，
+  BCM2837 嫌疑排除、问题在更后（`_PE_init_printf`/`_machine_startup`/
+  `kernel_bootstrap`/`bsd_init`）；**15 秒前 900E**（尤其约 6 秒）= 死在
+  console 创建之前/之中，或仍是 panic 自动复位。
