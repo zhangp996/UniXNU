@@ -148,6 +148,11 @@
 "osenvironment" = "main"
 "crypto-hash-method" = "sha2-384"
 
+["adt"."chosen"."u32"]
+# DT panic region size read by check_for_panic_log() when XNU_DT_PANIC_REGION=1;
+# the matching /pram node (reg 0x9F400000/0x800000) is added by the device DT worker.
+"embedded-panic-log-size" = 0x800
+
 ["adt"."product"]
 
 ["adt"."product"."string"]
