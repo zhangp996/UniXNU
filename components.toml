@@ -594,18 +594,24 @@ outputs = ["build/qcom-usb-debug/libQcomXnuUsbDebug.a"]
 [[component]]
 id = "KonaUfs"
 kind = "driver"
-repository_id = 0
+repository_id = 1489948125
 function = "SM8250 UFS transport for the OnePlus 8 Pro"
 scope = "board"
+# KonaUfs is not published upstream as a component repository: this device
+# repository is its source. UniXNU materializes path = "drivers/KonaUfs" from
+# repository@revision, so the pin must be a published 40-character commit that
+# contains the driver. Local bring-up commits that are not pushed cannot be
+# pinned (the old "3e420bb" was a short, nonexistent commit and GitHub answers
+# 422 for it).
 repository = "https://github.com/zhangp996/UniXNU-instantnoodlep.git"
-revision = "3e420bb"
+revision = "c68e66d7e822bad8bbd0ba03b136166d2f12adf2"
 path = "drivers/KonaUfs"
 hardware = ["SM8250 UFS controller at 0x1d84000"]
 os_abi = ["ios-16.5-20F66"]
-board_dependencies = ["kona GCC branch table", "no apps SMMU for UFS"]
+board_dependencies = ["kona GCC UFS clock and reset branches", "physical UFS DMA; no apps-SMMU stream mapping is installed (the optional native-ufs-smmu=1 takeover plans a bypass context)"]
 verified_devices = []
 dependencies = []
-source_files = ["NativeUfs.cpp"]
+source_files = ["NativeUfs.cpp", "UfsVrStub.c", "GccUfs.h", "SmmuTakeover.h", "RootCommands.h", "RootLayout.h", "RootQueue.h", "RootWindowRead.h", "RootTransportLayout.h", "RootPublication.h", "RootDiagnostics.h", "TransferPoll.h"]
 runtime_identifiers = ["NativeUfs"]
 build_stage = "kernel"
 build = ["build-arm-driver.py", "KonaUfs"]
