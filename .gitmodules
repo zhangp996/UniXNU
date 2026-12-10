@@ -55,3 +55,7 @@
 [submodule "package/Mu_Basecore"]
 	path = package/Mu_Basecore
 	url = https://github.com/microsoft/mu_basecore.git
+
+[submodule "kits/XnuPrelink"]
+	path = kits/XnuPrelink
+	url = https://github.com/UniXNU/XnuPrelink.git

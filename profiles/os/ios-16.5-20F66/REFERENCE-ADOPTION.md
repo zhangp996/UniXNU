@@ -1094,3 +1094,49 @@ corecrypto、CoreAnalyticsFamily）都被其他 roots 共享——问题不在�
 PMGR/stub 属于下一轮实现。当前最新可刷镜像仍是 boot-refpre13（md5
 `221d76aa…`，kernel sha256 `c224d03c…`）；AMFI 符号行 4 条、
 `AMFI: No PMGR?` 字符串 1 条（AMFI 仍被加载，符合预期）。
+
+## 附录 R：10-27 参考的 AMFI/PMGR 做法与 boot-refpre14（2026-12-10）
+
+### 10-27 用的不是 PMGR nub
+
+`zhangp996/UniXNU-instantnoodlep-10-27`（clone 到
+`/opt/in2020/vendor/instantnoodlep-10-27`）没有 PMGR/platform-power 实现，也没有
+`CONFIG_XNU_SHENG_PMGR`、`build-*-platform-power.py` 或 `sheng-pmgr=*`。它用
+**二进制补丁** `scripts/patch-amfi-nopmgr.py`：把它那份内核里 AMFI 的
+`bl 0x4ac93e4`（PATCH_VA 0x4aaed04）改成 `b 0x4aaec4c`（同一函数的返回
+epilogue），让 AMFI 跳过 `"AMFI: No PMGR?"` 这条 noreturn 分支继续走。CI 在
+payload 前跑该脚本（macos-kernel.yml/build-payload.yml），其 porting.toml 明确
+“payload 步骤拒绝未被 branch past 的 AMFI 调用”。它的 prelink roots 直接不含
+AMFI，`amfi_get_out_of_my_way=1` 也保留。所以第 5 条成立：10-27 是 stub/补丁
+路线，不是真 PMGR。
+
+### 我们内核的对应点与移植
+
+- AMFI 的 panic 调用在 **0xFFFFFFF00494E678**（`bl #3792`），其参数是
+  `fmt=0x4061C35`（"AMFI: No PMGR?\n" @%s:%d）、`file=0x40619C4`
+  （ConfigurationSettings.cpp）、`line=0x98`（152）；panic 帧
+  0x494E67C/0x4935918/0x49356FC 与此吻合。它是冷块里的 noreturn 尾调，附近
+  没有可直接返回的 epilogue，10-27 的地址不能机械套用。
+- 采用等价“初始化前 stub”：AMFI 的 kmod start（kernel.json
+  `module_entrypoints…start_va = 0x4942774`）是一个 trampoline：
+  `adrp/add/ldr x2; cbz x2,+8; br x2; mov w0,#0; ret`。把
+  `0x4942784: br x2 (0xd61f0040)` 改成 `b +4 (0x14000001)`，start 直接返回 0，
+  OSKext 认为 AMFI 已启动但 ConfigurationSettings init 不运行。闭包不变，
+  sandbox/IOMobileGraphics/IOGPU 的 15 条指针仍可解析。脚本：
+  `scripts/patch-amfi-skip-init.py`（校验 0xd61f0040，幂等）。
+- 风险：AMFI 未初始化，sandbox/IOGPU 对 AMFI 的 15 条直接指针可能指向未初始化
+  状态；10-27 是“继续初始化并跳过检查”，语义上更接近可用。真正稳妥仍是
+  PMGR nub（fuxi 的 SHENG_PMGR 路线在本树不存在，需要为 SM8250 实现/移植）。
+- 结果是 **boot-refpre14**：内核被补丁后 sha256
+  `e5f2c253e4b575c06c01b451be0cb0ba69df01d8bb82bdcca8e7df036ecfe320`、
+  md5 `1b3037afc3f313b3b9a6000726be359c`；镜像 139,321,344 B，md5
+  `20133780e84d9eb2c2b72bd5a9e8501f`，sha256
+  `b10f5d7e9c83ebe8b978c8945c2bd45b83ca0b2abe64d7e3b80dc8cc137a1e4c`。
+  components 仍 30（AMFI 在列），`AMFI: No PMGR?` 字符串仍 1 条（只改分支），
+  nm 含 amfi 的行 4 条。其余保持 refpre13（NativeAES 关、Image4 policy、
+  a55/a77、参考 intc、pram、panic 屏幕）。
+- 注意：该补丁是对 prelink 输出的原地修改；再次 `unixnu build prelink` 会覆盖，
+  需要把脚本接进构建流程（10-27 是接在 CI 的 payload 前）。另外本轮构建时
+  另一条线正在改 board.toml（QcomXnuUsbDebug），kernel_args 一度变成
+  usbdbg1/qcom-usb-debug=1，已恢复成 refpre14 的 refpre13 等价参数；board.toml
+  的提交里同时带着那条线的未完成改动，coordinator 需要拆开看。
