@@ -287,7 +287,8 @@ def platform_node(name, table):
     return node(name, properties, children)
 
 
-def generate(dtb, config, *, unique_chip_id=None, data=False, trust=False, addon=False, root_policies=False):
+def generate(dtb, config, *, unique_chip_id=None, data=False, trust=False, addon=False, root_policies=False,
+             system_volume_auth_blob=None):
     root = read_fdt(Path(dtb).read_bytes())
     entries = list(root.walk())
     handles = {}
@@ -356,6 +357,13 @@ def generate(dtb, config, *, unique_chip_id=None, data=False, trust=False, addon
         volume = str(uuid.UUID(options['root_match_volume_uuid'])).upper()
         chosen.append(('root-matching', ('<dict><key>IOProviderClass</key><string>IOMedia</string>'
                        '<key>IOPropertyMatch</key><dict><key>UUID</key><string>' + volume + '</string></dict></dict>\0').encode()))
+    if system_volume_auth_blob is not None:
+        blob = bytes(system_volume_auth_blob)
+        if not 1 <= len(blob) <= 0x10000:
+            raise Error('system-volume-auth-blob must be 1 to 65536 bytes')
+        # The UEFI boot chain has no iBoot to forward the OS dmg root hash, so the
+        # board supplies the IM4P payload from the pinned IPSW *.dmg.root_hash.
+        chosen.append(('system-volume-auth-blob', blob))
     if data and not options.get('persistent_data'):
         chosen.append(('ephemeral-storage', struct.pack('<I', 1)))
     if payload.get('text_fixups'):

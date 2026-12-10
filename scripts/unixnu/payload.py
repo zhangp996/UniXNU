@@ -327,9 +327,17 @@ def build(ctx, kernel=None):
     if ctx.schema_version == 2:
         from .devicetree import compile_hardware, generate
         dtb = compile_hardware(ctx)
+        auth_blob = None
+        blob_input = (spec.get('adt') or {}).get('system_volume_auth_blob')
+        if blob_input:
+            blob_path = ctx.device / str(blob_input)
+            if not blob_path.is_file():
+                raise Error(f'payload.adt.system_volume_auth_blob: {blob_path} is missing')
+            auth_blob = blob_path.read_bytes()
+            log(f'payload: /chosen/system-volume-auth-blob from {blob_path.name} ({len(auth_blob)} B)')
         (payloads / 'kernel.macho.adt').write_bytes(generate(
             dtb, ctx.board, unique_chip_id=seed, data=bool(data), trust=bool(trust), addon=bool(addon),
-            root_policies=bool(policies)))
+            root_policies=bool(policies), system_volume_auth_blob=auth_blob))
     else:
         command = ['python3', ctx.tree / adt['tool'], '--output', payloads / 'kernel.macho.adt', '--dram-size', str(spec['dram_size'])]
         for key, flag in (('owned_memory_size', '--owned-memory-size'), ('root_match_volume_uuid', '--root-match-volume-uuid'),
