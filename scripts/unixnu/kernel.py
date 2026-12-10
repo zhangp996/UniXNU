@@ -370,6 +370,8 @@ def prelink(ctx, adreno_abi=None):
         command += ['--root', root]
     if spec.get('early_security_init'):
         command += ['--early-security-init', spec['early_security_init']]
+    for exclude in spec.get('exclude', []):
+        command += ['--exclude', exclude]
     command += spec.get('extra_args', [])
     # A failed rebuild must not remove the last candidate or its record.
     with tempfile.TemporaryDirectory(dir=output.parent, prefix='.prelink-') as directory:

@@ -1028,3 +1028,69 @@ NativeAES（或在 SoftwareAES 侧改成运行期绑定），否则这条调用�
   BNCH + pram + embedded-panic-log-size、cpu0-3 a55 / cpu4-7 a77、参考形状 intc、
   无 interrupts/interrupt-parent。payload 内核副本 sha256
   `9c4db02c5e908d76c4d5a729ab4d259d8b05f3db619e19b4d9792497d0be1b73`。
+
+## 附录 Q：prelink 闭包排除能力与 AMFI 排除的硬依赖阻塞（2026-12-10）
+
+### 实现
+
+- `kits/XnuPrelink/native_prelink.py` 的 `plan(..., exclude=())`：exclude 里的
+  identifier 不进入 roots、也不进入 BFS 的 OSBundleLibraries 展开；report 增加
+  `excluded_components`。
+- `kits/XnuPrelink/emit_prelink.py` 的 `emit(..., exclude=())` 透传。
+- `scripts/emit-prelink-8796.py` 增加 `--exclude`（可重复）。
+- `scripts/unixnu/kernel.py` 把 profile `[kernel.prelink] exclude` 列表变成
+  `--exclude` 参数。
+- profile 现在写 `"exclude" = []`：能力保留，AMFI 暂时不能列进去（下节）。
+- 空列表时重新 prelink 与之前逐字节一致（kernel.macho 仍 md5
+  `4ba2efe0…` / sha256 `c224d03c…`，components 30，AMFI 在列），说明改动是
+  no-op，不会影响现有构建。
+
+### AMFI 排除为什么被拒绝
+
+把 `com.apple.driver.AppleMobileFileIntegrity` 放进 exclude 后，prelink 在
+`native_prelink.py:218` 直接失败：
+
+```
+Undeclared pointer dependency com.apple.driver.AppleMobileFileIntegrity
+from com.apple.security.sandbox
+```
+
+它检查每一条组件内指针：目标落在被排除组件的 extent 里就拒绝。用当前
+`kernel.json` 的 65,319 条 bindings 统计，指向 AMFI 的指针：
+
+| 来源 | 条数 |
+| --- | --- |
+| AMFI 自己（内部） | 650 |
+| com.apple.security.sandbox | 11 |
+| com.apple.iokit.IOMobileGraphicsFamily | 2 |
+| com.apple.iokit.IOGPUFamily | 2 |
+
+所以只排除 AMFI 会把 sandbox/IOMobileGraphics/IOGPU 的 15 条外部指针悬空；
+排除它们又会连用户态基础组件一起丢掉，不能启动。闭包本身只少 AMFI 一个
+（30 → 29），因为 AMFI 的依赖（ApplePMGR、AppleImage4、CoreTrust、
+corecrypto、CoreAnalyticsFamily）都被其他 roots 共享——问题不在依赖图，
+而在已发射组件对 AMFI 符号的指针引用。
+
+### 替代方案（需要另一轮工作）
+
+1. **PMGR nub（推荐）**：AMFI 的 `OSBundleLibraries` 里有
+   `com.apple.driver.ApplePMGR`，它也在闭包里，但板级没有发布 PMGR service，
+   AMFI 的 `ConfigurationSettings.cpp:152` 才 panic `AMFI: No PMGR?`。
+   fuxi 线用 `CONFIG_XNU_SHENG_PMGR` + `build-fuxi-platform-power.py` +
+   `sheng-pmgr=2` 让平台发布 ApplePMGRNub。本树没有 SHENG_PMGR/platform-power
+   archive，需要为 SM8250 实现等价的 PMGR/AVS 发布（或移植 sheng 的
+   platform-power）。风险：PMGR 寄存器语义与电源域时序，AMFI 对 nub 的
+   personality 匹配；工作量：要读 AMFI 的查找路径并实现一个平台电源 nub，
+   不是一两行。
+2. **AMFI 形状 stub**：保留 AMFI 但让它的 PMGR 查找拿到一个最小 stub 对象
+   （或在 AMFI 初始化前 stub 该接口）。风险：AMFI 会继续用这个对象做 policy/
+   keystore 判定，stub 必须满足其不变量，否则会在更后面崩溃；工作量取决于
+   AMFI 闭源实现，需逆向 `ConfigurationSettings` 的调用面。
+3. **最小 AMFI 替身 kext**：导出 sandbox/IOMobileGraphics/IOGPU 引用的那 15 条
+   指针所需符号，但不跑 AMFI 初始化。风险最高：语义不完整，后面任何 AMFI
+   校验都可能失败；只适合作为定位手段。
+
+因此本轮没有 boot-refpre14.img：排除在 prelink 层被硬依赖拒绝，而可行的
+PMGR/stub 属于下一轮实现。当前最新可刷镜像仍是 boot-refpre13（md5
+`221d76aa…`，kernel sha256 `c224d03c…`）；AMFI 符号行 4 条、
+`AMFI: No PMGR?` 字符串 1 条（AMFI 仍被加载，符合预期）。

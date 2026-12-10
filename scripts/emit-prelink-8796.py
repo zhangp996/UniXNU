@@ -89,6 +89,7 @@ def main():
     parser.add_argument('--slide', required=True, type=lambda value: int(value, 0))
     parser.add_argument('--output', required=True, type=Path)
     parser.add_argument('--early-security-init', action='append', default=[])
+    parser.add_argument('--exclude', action='append', default=[])
     args = parser.parse_args()
     if args.output.exists():
         raise SystemExit('Refuse to overwrite an existing candidate')
@@ -105,7 +106,7 @@ def main():
     for _ in range(32):
         try:
             image, report = emit_prelink.emit(native_data, original_data, args.root,
-                                              args.slide, initializers or None)
+                                              args.slide, initializers or None, args.exclude)
             break
         except ValueError as error:
             message = str(error)

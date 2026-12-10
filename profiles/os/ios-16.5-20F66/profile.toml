@@ -72,6 +72,11 @@
 "kernel" = "build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837.unstripped"
 "kernelcache_sha256" = "e6fa75598f47b5a9460a60913e2ac8e4cd6cd60eb475bb31da65b68ffbcfdad5"
 "slide" = "-0xdcc000"
+# The prelink now supports closure exclusion (roots or --exclude), but excluding
+# AMFI is refused by its pointer check: sandbox holds 11 pointers into AMFI and
+# IOMobileGraphicsFamily/IOGPUFamily 2 each, so AMFI must stay until a PMGR nub
+# or an AMFI stub exists. Keep the list empty; see REFERENCE-ADOPTION.md appendix Q.
+"exclude" = []
 "roots" = [
   "com.apple.AppleFSCompression.AppleFSCompressionTypeZlib",
   "com.apple.driver.AppleARMPlatform",
