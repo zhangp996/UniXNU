@@ -762,3 +762,35 @@ CPU 相关子节点。
   reg/state/timebase 与参考一致；`/arm-io/intc` 已出现；policy 属性齐全。
 - **boot-refpre10.img**：139,321,344 B，md5 `13a8f737125131b332d9694627c5a7c2`，
   sha256 `e8bf500d542f104b3bcdfed489af130893fe2f643c95f94298b34afa70a7af3f`。
+
+## 附录 M：CPU 修复按协调要求改名 boot-refpre11（2026-12-10）
+
+- 基线明确为 **refpre9（md5 72ff73a0）的 ADT**：保留 Image4 五个 u32
+  （amfi-only-platform-code=0、certificate-production-status=0、
+  effective-production-status-ap=0、certificate-security-mode=1、
+  effective-security-mode-sep=1）+ `mix-n-match-prevention-status=0` +
+  `boot-manifest-hash`（48 B）+ `/chosen/manifest-properties/BNCH`（32 B）+
+  `pram` + `embedded-panic-log-size`，这些正是实机通过 AppleImage4 的组合。
+- 在其上只加 CPU 修复：cpu0-3 `arm,cortex-a55`、cpu4-7 `arm,cortex-a77`
+  （经 `unixnu,adt-compatible`），GIC 导出为 `/arm-io/intc`；panic 屏幕保留，
+  无 stage 3/4。
+- 为什么不用 refpre10（md5 bc51de7e）：它删掉了
+  mix-n-match-prevention-status/boot-manifest-hash/BNCH，只留参考五个 u32，
+  很可能退回 mix-n-match panic；按协调要求作废、不以其为基线。
+- ADT 实测（从 payload.img 解出，13,752 B）：policy 属性齐全（见上），
+  cpu0-3 `arm,cortex-a55`、cpu4-7 `arm,cortex-a77`，reg 0x0..0x700、state
+  running/waiting、timebase 0x124f800 与参考一致；`/arm-io` 子节点 `intc`
+  （arm,gic-v3、reg 0x17a00000/64 KiB + 0x17a60000/1 MiB）。
+- payload-patch.log：
+  `patched kernel.macho: stage 1 blue bar, stage 2 magenta bar, no reset probe, panic screen (0xa1f bytes at 0xfffffff0073fa5c0; common funnel at 0xfffffff0072700dc)`
+- **boot-refpre11.img**：139,321,344 B，md5 `bf0e5398f12aa3ab4e46f3765ee6d539`，
+  sha256 `5247a99ccfaa52c595cb4824808a83a816b575e9db027f6bbbde2998ba7e5355`。
+
+### /cpus 对比表（参考 vs refpre11）
+
+| 属性 | 参考 ADT | refpre11 |
+| --- | --- | --- |
+| cpu0-3 reg / state / compatible / timebase | 0x0-0x300 / running·waiting / arm,cortex-a55 / 0x124f800 | 相同 |
+| cpu4-7 reg / state / compatible / timebase | 0x400-0x700 / waiting / arm,cortex-a77 / 0x124f800 | 相同 |
+| device_type | cpu | cpu |
+| cluster-type / cpu-impl-reg / override-props / l2/l3 / reg-private | 参考 payload ADT 中不存在 | 不添加 |
