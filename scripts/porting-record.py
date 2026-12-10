@@ -3,13 +3,15 @@
 import argparse
 import fnmatch
 from html import escape
+import os
 from pathlib import Path
 import re
 import subprocess
 import sys
 import tomllib
-from urllib.parse import quote
-from urllib.request import urlopen
+from urllib.error import HTTPError
+from urllib.parse import quote, urlparse
+from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
 AREAS = {
@@ -56,7 +58,67 @@ def strings(value):
     return isinstance(value, list) and bool(value) and all(text(item) for item in value)
 
 
-def validate(record, board, label, allow_custom_components=False):
+def catalog_entries():
+    return {c['id']: c for c in tomllib.loads((ROOT / 'components.toml').read_text())['component']}
+
+
+def selected_components(board, catalog):
+    selected = set(board.get('components', {}).get('include', []))
+    pending = list(selected)
+    while pending:
+        component = pending.pop()
+        for dependency in catalog.get(component, {}).get('dependencies', []):
+            if dependency not in selected:
+                selected.add(dependency)
+                pending.append(dependency)
+    return selected
+
+
+def github_slug(repository):
+    parsed = urlparse(repository)
+    if parsed.netloc != 'github.com':
+        return None
+    return parsed.path.strip('/').removesuffix('.git')
+
+
+def check_catalog_entries(catalog, selected, label):
+    for name in sorted(selected):
+        component = catalog.get(name)
+        if component is None:
+            continue
+        revision = component.get('revision', '')
+        need(re.fullmatch(r'[0-9a-f]{40}', revision),
+             f'{label}: component {name} must pin a full 40-hex commit')
+        need(str(component.get('repository', '')).startswith('https://'),
+             f'{label}: component {name} needs an HTTPS repository')
+        repository_id = component.get('repository_id')
+        need(repository_id is None or (isinstance(repository_id, int) and repository_id > 0),
+             f'{label}: component {name} repository_id must be a positive integer')
+
+
+def verify_catalog_revisions(catalog, selected):
+    token = os.environ.get('GITHUB_TOKEN')
+    for name in sorted(selected):
+        component = catalog.get(name)
+        if component is None:
+            continue
+        slug = github_slug(component['repository'])
+        need(slug is not None, f'{name}: only GitHub repositories can be verified automatically')
+        request = Request(f'https://api.github.com/repos/{slug}/commits/{component["revision"]}',
+                          headers={'Accept': 'application/vnd.github+json',
+                                   'User-Agent': 'unixnu-porting-record'})
+        if token:
+            request.add_header('Authorization', f'Bearer {token}')
+        try:
+            with urlopen(request, timeout=30) as response:
+                response.read(1)
+        except HTTPError as error:
+            raise ValueError(f'{name}: {slug}@{component["revision"]} does not exist (HTTP {error.code})') from error
+        except OSError as error:
+            raise ValueError(f'{name}: {slug}@{component["revision"]} could not be verified ({error})') from error
+
+
+def validate(record, board, label, allow_custom_components=False, catalog=None):
     need(record.get('schema_version') == 1, f'{label}: schema_version must be 1')
     info = record.get('device', {})
     for key in ('name', 'soc', 'os_profile', 'summary'):
@@ -68,16 +130,13 @@ def validate(record, board, label, allow_custom_components=False):
     ids = [area.get('id') for area in areas]
     need(len(ids) == len(set(ids)), f'{label}: duplicate area ID')
     need(set(AREAS).issubset(ids), f'{label}: missing areas: {sorted(set(AREAS) - set(ids))}')
-    selected = set(board.get('components', {}).get('include', []))
-    catalog = {c['id']: c for c in tomllib.loads((ROOT / 'components.toml').read_text())['component']}
-    pending = list(selected)
-    while pending:
-        component = pending.pop()
-        need(component in catalog or allow_custom_components, f'{label}: unknown component {component}')
-        for dependency in catalog.get(component, {}).get('dependencies', []):
-            if dependency not in selected:
-                selected.add(dependency)
-                pending.append(dependency)
+    if catalog is None:
+        catalog = catalog_entries()
+    selected = selected_components(board, catalog)
+    for component in sorted(selected):
+        need(component in catalog or allow_custom_components,
+             f'{label}: unknown component {component}')
+    check_catalog_entries(catalog, selected, label)
     covered = set()
     for area in areas:
         prefix = f'{label}/{area.get("id")}'
@@ -115,10 +174,13 @@ def validate(record, board, label, allow_custom_components=False):
     return record
 
 
-def check(device, base=None):
+def check(device, base=None, verify_components=False):
     record = tomllib.loads((device / 'porting.toml').read_text())
     board = tomllib.loads((device / 'board.toml').read_text())
-    validate(record, board, str(device))
+    catalog = catalog_entries()
+    validate(record, board, str(device), catalog=catalog)
+    if verify_components:
+        verify_catalog_revisions(catalog, selected_components(board, catalog))
     for area in record['area']:
         for item in area['evidence']:
             if not item['reference'].startswith('https://'):
@@ -130,7 +192,8 @@ def check(device, base=None):
         current = {a['id']: a for a in record['area']}
         changed = git(device, 'diff', '--name-only', '--no-renames', base, 'HEAD').splitlines()
         check_changes(previous, current, changed, device)
-    print(f'{record["device"]["name"]}: {len(record["area"])} structured areas checked')
+    suffix = ', component revisions verified' if verify_components else ''
+    print(f'{record["device"]["name"]}: {len(record["area"])} structured areas checked{suffix}')
     return record
 
 
@@ -250,12 +313,14 @@ def main():
     check_parser = commands.add_parser('check')
     check_parser.add_argument('--device', type=Path, required=True)
     check_parser.add_argument('--base', help='compare code changes with this Git revision')
+    check_parser.add_argument('--verify-components', action='store_true',
+                              help='confirm each selected component revision exists in its GitHub repository')
     site_parser = commands.add_parser('site')
     site_parser.add_argument('--local', action='append', default=[], metavar='DEVICE=PATH')
     args = parser.parse_args()
     try:
         if args.command == 'check':
-            check(args.device, args.base)
+            check(args.device, args.base, args.verify_components)
         else:
             site(args.local)
     except (ValueError, KeyError, OSError, subprocess.CalledProcessError) as error:

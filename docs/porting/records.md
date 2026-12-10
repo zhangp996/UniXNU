@@ -94,12 +94,21 @@ the measurement needed to resolve them in `next_action`.
 ```sh
 python3 scripts/porting-record.py check --device /path/to/device
 python3 scripts/porting-record.py check --device /path/to/device --base origin/main
+python3 scripts/porting-record.py check --device /path/to/device --verify-components
 ```
 
 Run the second command on the proposed device branch. It compares committed
 changes against the base. Every changed code path needs an owning area;
 each matching area needs updated findings or evidence, or published validation from an ancestor revision whose affected source files match the proposed branch. Markdown edits use the
 documentation review workflow. `porting.toml` is the authoritative device record.
+
+The checker also validates the catalog behind the board's component selection:
+every selected component must pin a full 40-hex `revision`, use an HTTPS
+`repository`, and give a positive `repository_id` when the entry has one. Run it
+with `--verify-components` to ask each GitHub repository whether that commit
+exists, so a catalog entry cannot pin a commit that was never published. A
+device whose components are not in the upstream catalog runs the checker from
+the catalog repository it pins and records why in `porting.toml`.
 
 The device template includes `.github/workflows/porting-record.yml`. Official
 device branches require its `Porting record` check. Reviewers verify hardware
