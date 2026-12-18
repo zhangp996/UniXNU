@@ -1,0 +1,97 @@
+diff --git a/iokit/IOKit/IORPC.h b/iokit/IOKit/IORPC.h
+--- a/iokit/IOKit/IORPC.h
++++ b/iokit/IOKit/IORPC.h
+@@ -190,8 +190,6 @@
+ #pragma pack(pop)
+ typedef struct IORPCMessage IORPCMessage;
+ 
+-#ifndef KERNEL
+-
+ #if defined(__cplusplus)
+ extern "C"
+ #else
+@@ -199,8 +197,6 @@
+ #endif
+ IORPCMessage *
+ IORPCMessageFromMach(IORPCMessageMach * msg, bool reply);
+-
+-#endif /* KERNEL */
+ 
+ struct IORPCMessageErrorReturnContent {
+ 	IORPCMessage  hdr;
+diff --git a/iokit/Kernel/IOUserServer.cpp b/iokit/Kernel/IOUserServer.cpp
+--- a/iokit/Kernel/IOUserServer.cpp
++++ b/iokit/Kernel/IOUserServer.cpp
+@@ -108,9 +108,6 @@
+ 
+ extern void iokit_clear_registered_ports(task_t task);
+ 
+-static IORPCMessage *
+-IORPCMessageFromMachReply(IORPCMessageMach * msg);
+-
+ /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
+ 
+ struct IOPStrings;
+@@ -3055,7 +3052,7 @@
+ 	machReply->msgh.msgh_size                  = replySize;
+ 	machReply->msgh_body.msgh_descriptor_count = queueCount;
+ 
+-	reply = (typeof(reply))IORPCMessageFromMachReply(machReply);
++	reply = (typeof(reply))IORPCMessageFromMach(machReply, true);
+ 	if (!reply) {
+ 		return kIOReturnIPCError;
+ 	}
+@@ -3276,7 +3273,7 @@
+ 	if (!oneway) {
+ 		if (kIOReturnSuccess == ret) {
+ 			replySize = msgout->msgh.msgh_size;
+-			reply = IORPCMessageFromMachReply(msgout);
++			reply = IORPCMessageFromMach(msgout, true);
+ 			if (!reply) {
+ 				ret = kIOReturnIPCError;
+ 			} else {
+@@ -3288,7 +3285,7 @@
+ 
+ 			msgout->msgh_body.msgh_descriptor_count = 0;
+ 			msgout->msgh.msgh_id                    = kIORPCVersionCurrentReply;
+-			errorMsg = (typeof(errorMsg))IORPCMessageFromMachReply(msgout);
++			errorMsg = (typeof(errorMsg))IORPCMessageFromMach(msgout, true);
+ 			errorMsg->hdr.msgid      = message->msgid;
+ 			errorMsg->hdr.flags      = kIORPCMessageOneway | kIORPCMessageError;
+ 			errorMsg->hdr.objectRefs = 0;
+@@ -3438,7 +3435,7 @@
+ 			if (rpc.reply->msgh_body.msgh_descriptor_count) {
+ 				return kIOReturnIPCError;
+ 			}
+-			reply = IORPCMessageFromMachReply(rpc.reply);
++			reply = IORPCMessageFromMach(rpc.reply, true);
+ 			if (!reply) {
+ 				return kIOReturnIPCError;
+ 			}
+@@ -3561,7 +3558,7 @@
+ 			if (!(MACH_MSGH_BITS_COMPLEX & mach->msgh.msgh_bits)) {
+ 				mach->msgh_body.msgh_descriptor_count = 0;
+ 			}
+-			message = IORPCMessageFromMachReply(mach);
++			message = IORPCMessageFromMach(mach, true);
+ 			if (!message) {
+ 				ret = kIOReturnIPCError;
+ 			} else if (message->msgid != msgid) {
+@@ -3589,15 +3586,14 @@
+ 
+ /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
+ 
+-static IORPCMessage *
+-IORPCMessageFromMachReply(IORPCMessageMach * msg)
++IORPCMessage *
++IORPCMessageFromMach(IORPCMessageMach * msg, bool reply)
+ {
+ 	mach_msg_size_t              idx, count;
+ 	mach_msg_port_descriptor_t * desc;
+ 	mach_msg_port_descriptor_t * maxDesc;
+ 	size_t                       size, msgsize;
+ 	bool                         upgrade;
+-	bool                         reply = true;
+ 
+ 	msgsize = msg->msgh.msgh_size;
+ 	count   = msg->msgh_body.msgh_descriptor_count;

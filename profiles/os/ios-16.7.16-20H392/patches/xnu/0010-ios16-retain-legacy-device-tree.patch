@@ -1,0 +1,41 @@
+--- a/iokit/Kernel/IODeviceTreeSupport.cpp
++++ b/iokit/Kernel/IODeviceTreeSupport.cpp
+@@ -108,6 +108,8 @@
+ // The analyzer doesn't know that the registry holds retains, and gets confused
+ // about releases after calls to 'attachToParent'.
+ // Feel free to remove the #ifndef and address the warning!
++extern "C" size_t qcom_usb_debug_write(const void *, size_t);
++
+ #ifndef __clang_analyzer__
+ IORegistryEntry *
+ IODeviceTreeAlloc( void * dtTop )
+@@ -192,6 +194,15 @@
+ 	    && ((2 * sizeof(uint32_t)) == propSize);
+ 
+ 	freeDT = foundDTNode && !SecureDTIsLockedDown();
++	/* TEMPORARY DIAGNOSTIC: report the retention branch without relying on kprintf sinks. */
++	{
++		static const char diagPrefix[] = "\nDTDIAG alloc foundDTNode=";
++		static const char diagMid[] = " freeDT=";
++		(void) qcom_usb_debug_write(diagPrefix, sizeof(diagPrefix) - 1);
++		(void) qcom_usb_debug_write(foundDTNode ? "1" : "0", 1);
++		(void) qcom_usb_debug_write(diagMid, sizeof(diagMid) - 1);
++		(void) qcom_usb_debug_write(freeDT ? "1\n" : "0\n", 2);
++	}
+ 
+ 	parent = MakeReferenceTable((DTEntry)dtTop, freeDT );
+ 
+@@ -252,10 +263,9 @@
+ 	parent->release();
+ 
+ 	if (freeDT) {
+-		// free original device tree
+-		SecureDTInit(NULL, 0);
+-		IODTFreeLoaderInfo( "DeviceTree",
+-		    (void *)dtMap[0], (int) round_page(dtMap[1]));
++		// Compatibility diagnostic: do not disconnect native DT or free
++		// the loader ADT still queried by legacy iOS16 modules after PE_init_iokit.
++		kprintf("IODeviceTreeSupport: legacy ADT retained for xnu10063+iOS16 compatibility\n");
+ 	}
+ 
+ 	// adjust tree

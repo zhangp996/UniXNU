@@ -1,0 +1,32 @@
+--- a/osfmk/kern/printf.c
++++ b/osfmk/kern/printf.c
+@@ -931,8 +931,14 @@
+ void
+ consdebug_putc(char c)
+ {
+ 	console_write_char(c);
++#if XNU_QCOM_USB_DEBUG
++	/* Temporary diagnostic: paniclog uses these debugger callbacks.
++	 * console_write_unbuffered goes directly to _cnputc and bypasses
++	 * the QUD tee in _cnputs, so capture the formatted panic bytes here. */
++	(void)qcom_usb_debug_write(&c, 1);
++#endif
+ 
+ 	debug_putc(c);
+ 
+ 	if (!console_is_serial() && !disable_serial_output) {
+@@ -950,8 +956,14 @@
+ void
+ consdebug_putc_unbuffered(char c)
+ {
+ 	console_write_unbuffered(c);
++#if XNU_QCOM_USB_DEBUG
++	/* Temporary diagnostic: paniclog uses these debugger callbacks.
++	 * console_write_unbuffered goes directly to _cnputc and bypasses
++	 * the QUD tee in _cnputs, so capture the formatted panic bytes here. */
++	(void)qcom_usb_debug_write(&c, 1);
++#endif
+ 
+ 	debug_putc(c);
+ 
+ 	if (!console_is_serial() && !disable_serial_output) {

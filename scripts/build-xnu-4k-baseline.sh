@@ -591,6 +591,36 @@ if [ "$NATIVE_PAN" != 0 ] && [ "$NATIVE_PAN" != 1 ]; then
   exit 1
 fi
 EXTRA_CFLAGS="$EXTRA_CFLAGS -DXNU_NATIVE_PAN=$NATIVE_PAN"
+# QCOM USB CDC-ACM diagnostic console. The kernel make consumes per-unit
+# <unit>.o_CFLAGS_ADD (the global CFLAGS_EXTRA does not reach these units).
+QCOM_USB_DEBUG=${XNU_QCOM_USB_DEBUG:-0}
+if [ "$QCOM_USB_DEBUG" != 0 ] && [ "$QCOM_USB_DEBUG" != 1 ]; then
+  echo 'XNU_QCOM_USB_DEBUG must be 0 or 1' >&2
+  exit 1
+fi
+QCOM_USB_DEBUG_FLAGS="-DXNU_QCOM_USB_DEBUG=$QCOM_USB_DEBUG"
+if [ "$QCOM_USB_DEBUG" = 1 ]; then
+  QCOM_USB_DEBUG_FLAGS="$QCOM_USB_DEBUG_FLAGS -I$ROOT/drivers/QcomXnuUsbDebug/include"
+fi
+for QCOM_INDEX in "${!EXTRA_MAKE_ARGS[@]}"; do
+  case "${EXTRA_MAKE_ARGS[$QCOM_INDEX]}" in
+    bsd_init.o_CFLAGS_ADD=*) EXTRA_MAKE_ARGS[$QCOM_INDEX]="${EXTRA_MAKE_ARGS[$QCOM_INDEX]} $QCOM_USB_DEBUG_FLAGS" ;;
+  esac
+done
+EXTRA_MAKE_ARGS+=("pe_kprintf.o_CFLAGS_ADD=$QCOM_USB_DEBUG_FLAGS")
+EXTRA_MAKE_ARGS+=("debug.o_CFLAGS_ADD=$QCOM_USB_DEBUG_FLAGS")
+EXTRA_MAKE_ARGS+=("printf.o_CFLAGS_ADD=$QCOM_USB_DEBUG_FLAGS")
+EXTRA_MAKE_ARGS+=("serial_console.o_CFLAGS_ADD=$QCOM_USB_DEBUG_FLAGS")
+EXTRA_MAKE_ARGS+=("serial_general.o_CFLAGS_ADD=$QCOM_USB_DEBUG_FLAGS")
+QCOM_USB_DEBUG_STAMP=$ROOT/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/.qcom-usb-debug-mode
+if [ "$(cat "$QCOM_USB_DEBUG_STAMP" 2>/dev/null || echo 0)" != "$QCOM_USB_DEBUG" ]; then
+  for QCOM_UNIT in pexpert/DEVELOPMENT/pe_kprintf osfmk/DEVELOPMENT/debug osfmk/DEVELOPMENT/printf \
+      osfmk/DEVELOPMENT/serial_console osfmk/DEVELOPMENT/serial_general bsd/DEVELOPMENT/bsd_init; do
+    rm -f "$ROOT/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/$QCOM_UNIT.o"
+  done
+  rm -f "$ROOT/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837.unstripped"
+  printf '%s\n' "$QCOM_USB_DEBUG" > "$QCOM_USB_DEBUG_STAMP"
+fi
 if [ "$NATIVE_PAN" = 1 ]; then
   EXTRA_MAKE_ARGS+=("copyio.o_CFLAGS_ADD=-march=armv8.1-a")
   EXTRA_MAKE_ARGS+=("pcb.o_CFLAGS_ADD=-march=armv8.1-a")
@@ -785,6 +815,12 @@ PY_BINDINGS
     KERNEL_EXTRA_ARCHIVES="$KERNEL_EXTRA_ARCHIVES -Wl,-force_load,$PMGR_ARCHIVE"
     KERNEL_ARCHIVE_DEPENDENCIES="$KERNEL_ARCHIVE_DEPENDENCIES $PMGR_ARCHIVE"
   fi
+  if [ "$QCOM_USB_DEBUG" = 1 ]; then
+    QCOM_USB_DEBUG_ARCHIVE=${XNU_QCOM_USB_DEBUG_ARCHIVE:-$ROOT/build/qcom-usb-debug/libQcomXnuUsbDebug.a}
+    test -f "$QCOM_USB_DEBUG_ARCHIVE"
+    KERNEL_EXTRA_ARCHIVES="$KERNEL_EXTRA_ARCHIVES -Wl,-force_load,$QCOM_USB_DEBUG_ARCHIVE"
+    KERNEL_ARCHIVE_DEPENDENCIES="$KERNEL_ARCHIVE_DEPENDENCIES $QCOM_USB_DEBUG_ARCHIVE"
+  fi
   # Optional extra link inputs (e.g. a stub for an unselected offline probe hook).
   if [ "$BOOT_PROGRESS" = 1 ]; then
     KERNEL_EXTRA_ARCHIVES="$KERNEL_EXTRA_ARCHIVES -Wl,-force_load,$ROOT/build/boot-progress/libBootProgress.a"
@@ -805,6 +841,7 @@ python3 - "${XNU_NATIVE_AES:-0}" "${XNU_NATIVE_AES_ARCHIVE:-$ROOT/build/software
   "$NATIVE_VIRTIO_CONSOLE" "$ROOT/build/virtio-mmio-console/libVirtioMmioConsole.a" \
   "$NATIVE_OFFLINE_GPU" "$ROOT/build/native-offline-gpu/libNativeOfflineGPU.late.a" \
   "$SHENG_PMGR" "$ROOT/build/sheng-platform-power/libShengPlatformPower.a" \
+  "$QCOM_USB_DEBUG" "${XNU_QCOM_USB_DEBUG_ARCHIVE:-$ROOT/build/qcom-usb-debug/libQcomXnuUsbDebug.a}" \
   "${XNU_NATIVE_ADRENO:-0}" "$ROOT/build/adreno740/libAdreno740.a" <<'PY'
 import hashlib
 from pathlib import Path
@@ -843,6 +880,11 @@ make -C .cache/xnu-work "${XNU_BUILD_TARGET:-build}" SDKROOT="${XNU_SDKROOT:-iph
   CFLAGS_EXTRA="$EXTRA_CFLAGS" "${EXTRA_MAKE_ARGS[@]}" ${XNU_HOST_MAKE_ARGS[@]+"${XNU_HOST_MAKE_ARGS[@]}"} \
   OBJROOT="$ROOT/build/xnu/ios-obj" SYMROOT="$ROOT/build/xnu/ios-sym" DSTROOT="$ROOT/build/xnu/ios-dst"
 if [ "${XNU_SOURCE_CORECRYPTO14:-0}" = 1 ] && [ "$CRYPTO_BOOTSTRAP_MODE" = source ]; then
+  # The prelink profiles read the pre-CTF kernel; seal both outputs after link.
+  if [ -f build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837.unstripped.noctf ]; then
+    python3 scripts/seal-source-crypto-kernel.py \
+      build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837.unstripped.noctf
+  fi
   python3 scripts/seal-source-crypto-kernel.py \
     build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837.unstripped
 fi

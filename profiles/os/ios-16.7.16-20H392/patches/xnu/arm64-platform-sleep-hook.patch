@@ -1,0 +1,15 @@
+diff --git a/osfmk/arm64/machine_routines.c b/osfmk/arm64/machine_routines.c
+index 2056712..7dc5d48 100644
+--- a/osfmk/arm64/machine_routines.c
++++ b/osfmk/arm64/machine_routines.c
+@@ -2992,3 +2992,10 @@ void
+ ml_fp_save_area_prealloc(void)
+ {
+ }
++
++/* UniXNU ArmCpu references this weak-imported pointer. On xnu-10063 the
++ * published arm64 machine_routines.c does not define it, so the final link
++ * reports _arm64_platform_sleep_hook undefined. Supply a NULL default;
++ * ArmCpu assigns its own handler only when its PSCI platform-sleep path is
++ * selected. Adapted to 10063 end-of-file context (not the 8796 hunk). */
++void (*arm64_platform_sleep_hook)(boolean_t boot_cpu) = NULL;

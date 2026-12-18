@@ -1,0 +1,146 @@
+# iOS 16.7.16 (20H392) on the OnePlus 8 Pro (IN2020 / SM8250).
+# Official arm64 iOS target from docs/zh/guide/requirements.md.
+# Kernel source: xnu-10063.141.1 (shared arm64 series); prelink target:
+# the shipped 20H392 kernelcache (Darwin 22.6.0 / xnu-8796.142.1.703.8~1).
+
+["os"]
+"name" = "ios-16.7.16-20H392"
+"arch" = "arm64"
+"darwin" = "23.6.0"
+"xnu_version" = "10063.141.1"
+"xnu_revision" = "d8b80295118ef25ac3a784134bcf95cd8e88109f"
+"driverkit_tag" = "xnu-10063.121.3"
+"trustcache_tag" = "xnu-8796.101.5"
+"abi" = []
+
+["kernel"]
+"patch_series" = ["arch:patches/xnu/series", "soc:patches/xnu/series", "os:patches/xnu/series", "device:patches/xnu/series"]
+
+["ipsw"]
+"url" = "https://updates.cdn-apple.com/2025FallFCS/fullrestores/122-77006/1158E502-D76D-4226-AA06-ED5E30CD1111/iPhone10,3,iPhone10,6_16.7.16_20H392_Restore.ipsw"
+"product" = "iPhone10,3"
+"version" = "16.7.16"
+"build" = "20H392"
+"device_class" = "d221ap"
+"chip_id" = 0x8015
+"board_id" = 0x0E
+"fetch" = ["KernelCache", "DeviceTree", "StaticTrustCache", "Cryptex1,SystemTrustCache"]
+
+["ipsw"."sha256"]
+# SHA-256 of the actual DMG files inside the IPSW.
+"087-86698-044.dmg" = "80f426d5b8fca8552f95be427434f1911dbb4c2c6d28aad94f2426ddd0c92483"
+"087-86593-047.dmg" = "9cd738f3b0169055549df84ad6d8d13e50a2da39af618ce0522ca4e06df86849"
+
+["kernel"."prelink"]
+"tool" = "kits/XnuPrelink/emit_prelink.py"
+"kernel" = "build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837.unstripped.noctf"
+"kernelcache_sha256" = "2ec297bac95bcba01046fd0148e97e7e5885c05a6c18827f39f534ba375c1221"
+"slide" = "-0xdc4000"
+"roots" = [
+  "com.apple.AppleFSCompression.AppleFSCompressionTypeZlib",
+  "com.apple.driver.AppleARMPlatform",
+  "com.apple.driver.AppleARMWatchdogTimer",
+  "com.apple.driver.AppleAudioClockLibs",
+  "com.apple.driver.AppleEffaceableStorage",
+  "com.apple.driver.AppleIISController",
+  "com.apple.driver.AppleM2ScalerCSCDriver",
+  "com.apple.driver.AppleMobileFileIntegrity",
+  "com.apple.driver.ApplePMGR",
+  "com.apple.driver.IODARTFamily",
+  "com.apple.filesystems.apfs",
+  "com.apple.iokit.CoreAnalyticsFamily",
+  "com.apple.iokit.IOAudio2Family",
+  "com.apple.iokit.IOCECFamily",
+  "com.apple.iokit.IOCryptoAcceleratorFamily",
+  "com.apple.iokit.IOGPUFamily",
+  "com.apple.iokit.IOHDCPFamily",
+  "com.apple.iokit.IOReportFamily",
+  "com.apple.iokit.IOSlowAdaptiveClockingFamily",
+  "com.apple.iokit.IOStorageFamily",
+  "com.apple.iokit.IOSurface",
+  "com.apple.kec.corecrypto",
+  "com.apple.kext.AppleMatch",
+  "com.apple.kext.CoreTrust",
+  "com.apple.security.AppleImage4",
+  "com.apple.security.sandbox",
+  "com.apple.iokit.IOHIDFamily",
+  "com.apple.iokit.IOHIDEventDriver",
+]
+
+["payload"]
+"text_fixups" = []
+"trust_cache_sha256" = ["eb1475f643f45a974ebd40596f6e2b1cdf40205d2ca3c6094d774886099399c3"]
+
+["payload"."adt"]
+# OS root volume UUID: APFS volume superblock (APSB) of 087-86698-044.dmg.
+"root_match_volume_uuid" = "DADD93F8-DBBF-4B17-A1DF-0F11E64172F7"
+# scripts/make-data-seed.py writes a DBRDISK1 packed seed; DarwinBoot must keep it packed.
+"packed_data_ramdisk" = true
+
+["payload"."runtime"]
+# First-install Data seed. The macOS GitHub runner builds it from the mounted IPSW OS volume through
+# scripts/build-boot-runtime.py (official CI flow), and bind_seed writes the seed's APFS volume UUID
+# into CONFIG_XNU_OWNER_DATA_VOLUME_UUID before the kernel build.
+"target" = "ios16"
+"build" = "20H392"
+"data_gib" = 8
+"skip_setup" = false
+"tool" = "scripts/build-boot-runtime.py"
+"trust_components" = ["StaticTrustCache", "Cryptex1,SystemTrustCache"]
+"gpu_addon" = false
+
+["adt"]
+
+["adt"."root"]
+
+["adt"."root"."string"]
+"model" = "iPhone10,3"
+"target-type" = "D22"
+"compatible" = "D22AP"
+
+["adt"."chosen"]
+
+["adt"."chosen"."string"]
+"osenvironment" = "main"
+"crypto-hash-method" = "sha2-384"
+
+["adt"."chosen"."u32"]
+"display-scale" = 4
+"mix-n-match-prevention-status" = 0
+"certificate-production-status" = 0
+"certificate-security-mode" = 0
+"effective-production-status-ap" = 0
+"effective-security-mode-ap" = 0
+"amfi-only-platform-code" = 0
+"amfi-allows-trust-cache-load" = 0
+
+["adt"."chosen"."bytes"]
+"boot-manifest-hash" = "ea31c5e8699fbbd09e52b8af3eeff02dea8008cd68b872814084017cb37de8fba01debab0b1c8bb3ad26b3d327ce7cec"
+
+["adt"."product"]
+
+["adt"."product"."string"]
+"product-name" = "iPhone X"
+"product-description" = "iPhone X"
+"artwork-device-idiom" = "phone"
+"artwork-display-gamut" = "sRGB"
+"compatible-device-fallback" = "iPhone10,3"
+
+["adt"."product"."u32"]
+"artwork-device-subtype" = 2436
+"artwork-scale-factor" = 3
+
+["adt"."defaults"]
+
+["adt"."defaults"."u32"]
+"kern.maxvnodes" = 66560
+"vmm-present" = 1
+
+["adt"."manifest_properties"."bytes"]
+"BNCH" = "ea8dca263242912966ff5fc4e36432aecf6df817140b8cb1d96963c2d60c7d4e3d6f83367b1a311d9fdd8a555113838f"
+
+[userdata]
+windows = [{ name = "OS", component = "OS" }, { name = "SystemOS", component = "Cryptex1,SystemOS", optional = true }]
+
+[root]
+os_volume_uuid = "DADD93F8-DBBF-4B17-A1DF-0F11E64172F7"

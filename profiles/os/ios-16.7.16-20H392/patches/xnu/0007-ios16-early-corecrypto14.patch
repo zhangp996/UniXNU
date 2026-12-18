@@ -1,0 +1,47 @@
+--- a/osfmk/prng/prng_random.c
++++ b/osfmk/prng/prng_random.c
+@@ -430,9 +430,13 @@
+ extern struct mach_header_64 _mh_execute_header;
+ extern kern_return_t corecrypto_kext_start(kmod_info_t *, void *);
+ SECURITY_READ_ONLY_LATE(kern_return_t) source_corecrypto14_status = KERN_FAILURE;
+ 
+-static void
++/* Compatibility for the iOS 16.7.15 v13 crypto module: its startup calls
++ * register_and_init_prng before registering its dispatch table, while the
++ * newer native PRNG expects the table to exist. Publish the sealed bundled
++ * provider first. The original EARLY_BOOT callback then becomes a no-op. */
++void
+ source_corecrypto14_bootstrap(void)
+ {
+ 	static kmod_info_t info = {
+ 		.info_version = KMOD_INFO_VERSION,
+@@ -440,8 +444,11 @@
+ 		.version = "14.0",
+ 	};
+ 	uint32_t mode = 0;
+ 
++	if (source_corecrypto14_status == KERN_SUCCESS) {
++		return;
++	}
+ 	if (PE_parse_boot_argn("fips_mode", &mode, sizeof(mode)) && mode != 0) {
+ 		panic("source corecrypto verification requires complete default POST");
+ 	}
+ 	info.address = (vm_address_t)&_mh_execute_header;
+--- a/osfmk/kern/startup.c
++++ b/osfmk/kern/startup.c
+@@ -694,8 +694,15 @@
+ 	vm_kernel_addrperm_ext = (vm_offset_t)(early_random() | 1);
+ 	vm_kernel_addrhash_salt = early_random();
+ 	vm_kernel_addrhash_salt_ext = early_random();
+ 
++#if defined(XNU_SOURCE_CORECRYPTO14) && XNU_SOURCE_CORECRYPTO14
++	/* Seed native crypto callbacks before the prelinked iOS 16.7.15 v13
++	 * corecrypto calls register_and_init_prng during PE_init_iokit. */
++	extern void source_corecrypto14_bootstrap(void);
++	source_corecrypto14_bootstrap();
++#endif
++
+ #ifdef  IOKIT
+ 	kernel_bootstrap_log("PE_init_iokit");
+ 	PE_init_iokit();
+ #endif

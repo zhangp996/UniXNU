@@ -1,0 +1,13 @@
+arm64-platform-sleep-hook.patch
+0001-qcom-usb-debug-console.patch
+0002-qcom-usb-debug-worker.patch
+0005-cdc-panic-putc-capture.patch
+component:XnuPrelink/patches/xnu-10063.141.1-security-init.patch
+component:XnuPrelink/patches/xnu-10063.141.1-sparse-index.patch
+0006-ios16-restore-legacy-iorpc-export.patch
+0007-ios16-early-corecrypto14.patch
+0008-ios16-prng-reinit-guard.patch
+0010-ios16-retain-legacy-device-tree.patch
+0012-ios16-late-storage-registration.patch
+0013-vc-text.patch
+0014-ios16-allow-unverified-root.patch

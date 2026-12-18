@@ -16,6 +16,7 @@ import urllib.request
 TAG = os.environ.get('UNIXNU_DRIVERKIT_TAG', 'xnu-10063.121.3')
 TRUST_TAG = os.environ.get('UNIXNU_TRUSTCACHE_TAG', 'xnu-8796.101.5')
 DESTINATION = Path('.cache/xnu-work/iokit/DriverKit')
+SEED = Path('/root/unixnu/experiments/xnu10063/usb-backup/apple-public-headers-10063.121.3')
 CACHE = Path(f'.cache/sources/xnu-driverkit-{TAG.removeprefix("xnu-")}.json')
 # Anonymous GitHub API calls share a small per-address quota that hosted CI runners exhaust (HTTP 403);
 # a token in GITHUB_TOKEN or GH_TOKEN is sent to GitHub hosts only.
@@ -96,14 +97,20 @@ def restore(entry, destination=DESTINATION, tag=TAG):
     target = destination / name
     if target.exists():
         return None
-    data = fetch(entry['download_url'])
+    seeded = SEED / ('EXTERNAL_HEADERS/TrustCache' if destination.name == 'TrustCache' else 'iokit/DriverKit') / name
+    if seeded.is_file():
+        data = seeded.read_bytes()
+        origin = str(seeded)
+    else:
+        data = fetch(entry['download_url'])
+        origin = entry['download_url']
     digest = hashlib.sha1(b'blob ' + str(len(data)).encode() + b'\0' + data).hexdigest()
     if digest != entry['sha']:
-        raise ValueError(f'Git blob hash mismatch: {entry["name"]}')
+        raise ValueError(f'Git blob hash mismatch: {entry["name"]} from {origin}')
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_bytes(data)
     return {'name': name, 'source_tag': tag, 'git_blob': digest,
-            'sha256': hashlib.sha256(data).hexdigest()}
+            'sha256': hashlib.sha256(data).hexdigest(), 'origin': origin}
 
 
 if __name__ == '__main__':

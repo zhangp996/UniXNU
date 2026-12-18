@@ -15,6 +15,10 @@
 #include <Protocol/BlockIo.h>
 #include <Protocol/DevicePath.h>
 #include <Protocol/Decompress.h>
+#include "RamDiag.h"
+
+EFI_GUID gRamDiskDiagProtocolGuid = RAMDISK_DIAG_PROTOCOL_GUID;
+STATIC RAMDISK_DIAG_DATA mRamDiagData;
 
 // Mu-Silicium SEC stores the incoming x0 value in this HOB as a UINT64.
 STATIC CONST EFI_GUID mEntryArgHobGuid = {
@@ -62,6 +66,24 @@ STATIC UINT8                    *mChunkCache;
 STATIC VOID                     *mScratch;
 STATIC UINT32                   mScratchBytes;
 STATIC UINT32                   mCachedChunk = MAX_UINT32;
+
+STATIC
+EFI_STATUS
+EFIAPI
+RamDiagGet (OUT RAMDISK_DIAG_DATA *Data)
+{
+  if (Data == NULL) return EFI_INVALID_PARAMETER;
+  CopyMem (Data, &mRamDiagData, sizeof (*Data));
+  return EFI_SUCCESS;
+}
+
+STATIC RAMDISK_DIAG_PROTOCOL mRamDiagProtocol = { RAMDISK_DIAG_VERSION, sizeof (RAMDISK_DIAG_DATA), RamDiagGet };
+
+STATIC VOID SetDiagStage (IN UINT32 Stage, IN EFI_STATUS Status)
+{
+  mRamDiagData.Stage = Stage;
+  mRamDiagData.Status = (UINT32)Status;
+}
 
 #define PACKED_HEADER_SIZE  24
 #define PACKED_CHUNK_SIZE   (1024 * 1024)
@@ -137,19 +159,31 @@ RamBlockRead (
   OUT VOID                   *Buffer
   )
 {
+  mRamDiagData.ReadCalls++;
+  mRamDiagData.BytesRequested += (UINT32)BufferSize;
+  if (mRamDiagData.ReadCalls == 1) {
+    mRamDiagData.FirstReadLba = (UINT32)Lba;
+    mRamDiagData.FirstReadBlocks = (UINT32)(BufferSize / RAM_BLOCK_SIZE);
+  }
+  mRamDiagData.LastReadLba = (UINT32)Lba;
+  mRamDiagData.LastReadBlocks = (UINT32)(BufferSize / RAM_BLOCK_SIZE);
   if (Buffer == NULL) {
+    mRamDiagData.ReadBad++;
     return EFI_INVALID_PARAMETER;
   }
 
   if (MediaId != mMedia.MediaId) {
+    mRamDiagData.ReadBad++;
     return EFI_MEDIA_CHANGED;
   }
 
   if ((BufferSize % RAM_BLOCK_SIZE) != 0) {
+    mRamDiagData.ReadBad++;
     return EFI_BAD_BUFFER_SIZE;
   }
 
   if ((Lba > mMedia.LastBlock) || ((BufferSize / RAM_BLOCK_SIZE) > (mMedia.LastBlock + 1 - Lba))) {
+    mRamDiagData.ReadBad++;
     return EFI_INVALID_PARAMETER;
   }
 
@@ -171,6 +205,7 @@ RamBlockRead (
     }
   } else {
     CopyMem (Buffer, mRamBase + Lba * RAM_BLOCK_SIZE, BufferSize);
+    mRamDiagData.ReadSuccess++;
   }
   return EFI_SUCCESS;
 }
@@ -223,25 +258,37 @@ PublishInitrd (
   UINT64      Start;
   UINT64      End;
   EFI_HANDLE  Handle;
+  UINT32      SampleIndex;
 
+  mRamDiagData.PublishCalls++;
+  SetDiagStage (5, EFI_SUCCESS);
   Chosen = FdtPathOffset (Fdt, "/chosen");
+  mRamDiagData.Chosen = Chosen;
   if (Chosen < 0) {
+    SetDiagStage (104, EFI_NOT_FOUND);
     DEBUG ((DEBUG_ERROR, "UNIXNURAMDISK: no /chosen\n"));
     return;
   }
 
   StartProp = FdtGetProp (Fdt, Chosen, "linux,initrd-start", &StartLength);
   EndProp   = FdtGetProp (Fdt, Chosen, "linux,initrd-end", &EndLength);
+  mRamDiagData.StartLength = (UINT32)StartLength;
+  mRamDiagData.EndLength = (UINT32)EndLength;
+  mRamDiagData.PropFlags = (StartProp == NULL ? 1u : 0u) | (EndProp == NULL ? 2u : 0u);
   if ((StartProp == NULL) || (EndProp == NULL) ||
       ((StartLength != 4) && (StartLength != 8)) || ((EndLength != 4) && (EndLength != 8)))
   {
+    SetDiagStage (105, EFI_COMPROMISED_DATA);
     DEBUG ((DEBUG_ERROR, "UNIXNURAMDISK: no initrd in /chosen\n"));
     return;
   }
 
   Start = ReadCells (StartProp, StartLength / 4);
   End   = ReadCells (EndProp, EndLength / 4);
+  mRamDiagData.StartValue = Start;
+  mRamDiagData.EndValue = End;
   if (End <= Start) {
+    SetDiagStage (106, EFI_INVALID_PARAMETER);
     DEBUG ((DEBUG_ERROR, "UNIXNURAMDISK: empty initrd 0x%lx-0x%lx\n", Start, End));
     return;
   }
@@ -249,6 +296,8 @@ PublishInitrd (
   mRamBase = (UINT8 *)(UINTN)Start;
   mSourceBytes = (UINTN)(End - Start);
   mLogicalBytes = End - Start;
+  mRamDiagData.SourceBytes = (UINT32)mSourceBytes;
+  mRamDiagData.LogicalBytes = (UINT32)mLogicalBytes;
   if ((mSourceBytes >= PACKED_HEADER_SIZE) && (CompareMem (mRamBase, "UNXNFAT1", 8) == 0)) {
     UINT32 ChunkSize = ReadUnaligned32 ((CONST UINT32 *)(mRamBase + 16));
     mLogicalBytes = ReadUnaligned64 ((CONST UINT64 *)(mRamBase + 8));
@@ -291,6 +340,14 @@ PublishInitrd (
     mLogicalBytes = Rounded;
   }
 
+  mRamDiagData.LogicalBytes = (UINT32)mLogicalBytes;
+  // Read-only sample of the FDT-provided handoff range that this driver already serves.
+  // v2 also probed 0x02400000; that trial did not reach the menu. Do not access that
+  // unverified low physical address before a valid UEFI memory-map check exists.
+  for (SampleIndex = 0; SampleIndex < 8; SampleIndex++) {
+    mRamDiagData.RuntimeHead[SampleIndex] = ReadUnaligned32 ((CONST UINT32 *)(mRamBase + SampleIndex * 4));
+  }
+  SetDiagStage (7, EFI_SUCCESS);
   mRamBase                = (UINT8 *)(UINTN)Start;
   mMedia.MediaId          = 1;
   mMedia.RemovableMedia   = FALSE;
@@ -303,6 +360,8 @@ PublishInitrd (
   mMedia.LastBlock        = mLogicalBytes / RAM_BLOCK_SIZE - 1;
 
   Handle = NULL;
+  mRamDiagData.LastBlock = (UINT32)mMedia.LastBlock;
+  SetDiagStage (8, EFI_SUCCESS);
   Status = gBS->InstallMultipleProtocolInterfaces (
                   &Handle,
                   &gEfiDevicePathProtocolGuid,
@@ -311,6 +370,9 @@ PublishInitrd (
                   &mBlockIo,
                   NULL
                   );
+  mRamDiagData.BlockInstallStatus = (UINT32)Status;
+  mRamDiagData.BlockProtocolInstalled = !EFI_ERROR (Status);
+  SetDiagStage (EFI_ERROR (Status) ? 109 : 9, Status);
   DEBUG ((DEBUG_ERROR, "UNIXNURAMDISK: initrd block device 0x%lx size 0x%lx %r\n", Start, End - Start, Status));
 }
 
@@ -323,22 +385,46 @@ UniXNURamDiskDxeEntry (
 {
   EFI_HOB_GUID_TYPE  *Hob;
   UINT64             Dtb;
+  INT32              FdtStatus;
+
+  ZeroMem (&mRamDiagData, sizeof (mRamDiagData));
+  mRamDiagData.Signature = RAMDISK_DIAG_SIGNATURE;
+  mRamDiagData.Version = RAMDISK_DIAG_VERSION;
+  mRamDiagData.EntryCalls = 1;
+  SetDiagStage (1, EFI_SUCCESS);
+  mRamDiagData.DiagInstallStatus = (UINT32)gBS->InstallProtocolInterface (&ImageHandle, &gRamDiskDiagProtocolGuid, EFI_NATIVE_INTERFACE, &mRamDiagProtocol);
 
   Hob = GetFirstGuidHob (&mEntryArgHobGuid);
   if (Hob == NULL) {
+    SetDiagStage (101, EFI_NOT_FOUND);
     DEBUG ((DEBUG_ERROR, "UNIXNURAMDISK: no entry argument HOB\n"));
     return EFI_SUCCESS;
   }
+  mRamDiagData.HobSize = (UINT32)GET_GUID_HOB_DATA_SIZE (Hob);
 
   if (GET_GUID_HOB_DATA_SIZE (Hob) < sizeof (UINT64)) {
+    SetDiagStage (102, EFI_COMPROMISED_DATA);
     return EFI_COMPROMISED_DATA;
   }
+  SetDiagStage (2, EFI_SUCCESS);
 
   Dtb = ReadUnaligned64 ((CONST UINT64 *)GET_GUID_HOB_DATA (Hob));
-  if ((Dtb == 0) || ((Dtb & 3) != 0) || (FdtCheckHeader ((VOID *)(UINTN)Dtb) != 0)) {
+  mRamDiagData.Dtb = Dtb;
+  if ((Dtb == 0) || ((Dtb & 3) != 0)) {
+    SetDiagStage (103, EFI_INVALID_PARAMETER);
     DEBUG ((DEBUG_ERROR, "UNIXNURAMDISK: x0 0x%lx is not a device tree\n", Dtb));
     return EFI_SUCCESS;
   }
+  mRamDiagData.FdtMagic = SwapBytes32 (ReadUnaligned32 ((CONST UINT32 *)(UINTN)Dtb));
+  mRamDiagData.FdtTotal = SwapBytes32 (ReadUnaligned32 ((CONST UINT32 *)(UINTN)(Dtb + 4)));
+  FdtStatus = FdtCheckHeader ((VOID *)(UINTN)Dtb);
+  mRamDiagData.FdtCheck = (UINT32)FdtStatus;
+  if (FdtStatus != 0) {
+    SetDiagStage (103, (EFI_STATUS)FdtStatus);
+    DEBUG ((DEBUG_ERROR, "UNIXNURAMDISK: x0 0x%lx is not a device tree\n", Dtb));
+    return EFI_SUCCESS;
+  }
+  SetDiagStage (4, EFI_SUCCESS);
 
   DEBUG ((DEBUG_ERROR, "UNIXNURAMDISK: device tree at 0x%lx, %u bytes\n", Dtb, (UINT32)FdtTotalSize ((VOID *)(UINTN)Dtb)));
 

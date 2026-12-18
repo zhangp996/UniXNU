@@ -35,7 +35,7 @@
 STATIC CONST CHAR8  mBuiltinConfig[] =
   "version = 1\n"
   "[boot]\n"
-  "timeout = 10\n"
+  "timeout = 3\n"
   "rotate = 2\n"
   "[ui]\n"
   "title = \"UniXNU\"\n"

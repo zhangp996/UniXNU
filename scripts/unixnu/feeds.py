@@ -208,6 +208,9 @@ def resolve(ctx):
 
 def update_submodules(ctx):
     """Check out module submodules recorded by this repository and the device repository."""
+    if os.environ.get('UNIXNU_EXPERIMENT_MANUAL_SUBMODULES') == '1':
+        log('submodules: using manually initialized pinned kernel subset')
+        return
     bases = [ctx.root, ctx.device]
     if getattr(ctx, 'soc', None):
         bases.append(ctx.soc.path)

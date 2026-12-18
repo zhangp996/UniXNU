@@ -1,0 +1,39 @@
+--- a/osfmk/prng/prng_random.c
++++ b/osfmk/prng/prng_random.c
+@@ -263,8 +263,25 @@
+ void
+ register_and_init_prng(struct cckprng_ctx *ctx, const struct cckprng_funcs *funcs)
+ {
+ 	assert(cpu_number() == master_cpu);
++
++	/*
++	 * iOS 16.7.15 compatibility: the legacy v13 module registers its PRNG
++	 * after the bundled v14 provider has initialized the native PRNG. Keep
++	 * the v14 context as the kernel provider, but initialize the legacy
++	 * context with the callbacks it supplied so that module can use it.
++	 */
++	if (prng_ready) {
++		uint64_t legacy_nonce = ml_get_timebase();
++
++		funcs->init_with_getentropy(ctx, MAX_CPUS, sizeof(bootseed), bootseed,
++		    sizeof(legacy_nonce), &legacy_nonce, entropy_provide, NULL);
++		funcs->initgen(ctx, master_cpu);
++		cc_clear(sizeof(legacy_nonce), &legacy_nonce);
++		cc_clear(sizeof(bootseed), bootseed);
++		return;
++	}
+ 	assert(!prng_ready);
+ 
+ 	entropy_init();
+ 
+@@ -275,9 +292,9 @@
+ 	prng_funcs.init_with_getentropy(prng_ctx, MAX_CPUS, sizeof(bootseed), bootseed, sizeof(nonce), &nonce, entropy_provide, NULL);
+ 	prng_funcs.initgen(prng_ctx, master_cpu);
+ 	prng_ready = 1;
+ 
+-	cc_clear(sizeof(bootseed), bootseed);
++	/* Keep the boot seed until the legacy v13 context consumes it. */
+ 	cc_clear(sizeof(erandom), &erandom);
+ }
+ 
+ void
