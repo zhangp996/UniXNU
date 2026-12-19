@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PIN = json.loads((ROOT / 'scripts/data/gpu-metal-vulkan-inputs.json').read_text())['translator']['commit']
 SOURCE = ROOT / '.cache/gpu-reference/metal2vulkan'
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument('--target', choices=['ios', 'ios27', 'macos27', 'host'], default='ios')
+parser.add_argument('--target', choices=['ios', 'ios16', 'ios27', 'macos27', 'host'], default='ios')
 parser.add_argument('--source', type=Path, default=SOURCE, help='Use an exact pinned translator checkout and reuse its Cargo cache')
 parser.add_argument('--manifest-only', action='store_true',
                     help='write build/adreno-metal-bridge/Cargo.toml (patched source, fixtures) and stop before cargo, for `cargo fetch`')
@@ -118,7 +118,7 @@ manifest.write_text('\n'.join([
 if args.manifest_only:
     print(manifest)
     raise SystemExit(0)
-triple = {'ios': 'aarch64-apple-ios', 'ios27': 'arm64e-apple-ios', 'macos27': 'arm64e-apple-darwin', 'host': 'aarch64-apple-darwin'}[args.target]
+triple = {'ios': 'aarch64-apple-ios', 'ios16': 'aarch64-apple-ios', 'ios27': 'arm64e-apple-ios', 'macos27': 'arm64e-apple-darwin', 'host': 'aarch64-apple-darwin'}[args.target]
 ARM64E = args.target in ('ios27', 'macos27')
 # arm64e has no prebuilt std: it is built from rust-src (RUSTC_BOOTSTRAP for -Z); the iPadOS 27 processes that load the plugin are arm64e.
 cargo_path = shutil.which('cargo') or str(Path(os.environ.get('CARGO_HOME', Path.home() / '.cargo')) / 'bin/cargo')
@@ -141,7 +141,7 @@ identity = dict(target=args.target, translator=PIN, source_tree=states[-1], comp
                     'ycbcr': ROOT / 'drivers/AdrenoMetal/shaders/ycbcr_convert.ll'}.items()})
 final = out / args.target / 'libadreno_metal_bridge.a'
 final.parent.mkdir(exist_ok=True)
-env = dict(os.environ, NMB_COMPONENT_ID=component_id, NMB_RUNTIME_ID=runtime_id, NMB_FIXTURE_AIR=str(air), NMB_FC_AIR=str(fc_air), NMB_SCANOUT_AIR=str(scanout_air), NMB_YCBCR_AIR=str(ycbcr_air), IPHONEOS_DEPLOYMENT_TARGET='27.0' if args.target == 'ios27' else '17.0', MACOSX_DEPLOYMENT_TARGET='27.0' if args.target == 'macos27' else '14.0')
+env = dict(os.environ, NMB_COMPONENT_ID=component_id, NMB_RUNTIME_ID=runtime_id, NMB_FIXTURE_AIR=str(air), NMB_FC_AIR=str(fc_air), NMB_SCANOUT_AIR=str(scanout_air), NMB_YCBCR_AIR=str(ycbcr_air), IPHONEOS_DEPLOYMENT_TARGET='27.0' if args.target == 'ios27' else ('16.0' if args.target == 'ios16' else '17.0'), MACOSX_DEPLOYMENT_TARGET='27.0' if args.target == 'macos27' else '14.0')
 if ARM64E:
     env['RUSTC_BOOTSTRAP'] = '1'
 if args.check_only:

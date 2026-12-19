@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 # --target ios27: the arm64e build for iPadOS 27 (24A446), whose render server is an arm64e process.
 # --target macos27: the arm64e build for macOS 27 (26C5035r), in the macOS bundle layout (Contents/MacOS).
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument('--target', choices=('ios', 'ios27', 'macos27'), default='ios')
+parser.add_argument('--target', choices=('ios', 'ios16', 'ios27', 'macos27'), default='ios')
 parser.add_argument('--no-replay', action='store_true', help='omit the optional host simulation capture used by diagnostic probes')
 parser.add_argument('--translator-source', type=Path, help='use an existing pinned and patched translator checkout')
 parser.add_argument('--reuse-bridge', action='store_true', help='reuse the matching Rust archive for a frontend relink')
@@ -28,7 +28,7 @@ args = parser.parse_args()
 MACOS = args.target == 'macos27'
 # IOS27 marks the arm64e builds (iPadOS 27 and macOS 27): pointer authentication, the PAC bridge and the arm64e checks.
 IOS27 = args.target in ('ios27', 'macos27')
-OUT = ROOT / 'build' / {'ios': 'adreno-metal-plugin', 'ios27': 'adreno-metal-plugin27', 'macos27': 'adreno-metal-plugin-macos27'}[args.target]
+OUT = ROOT / 'build' / {'ios': 'adreno-metal-plugin', 'ios16': 'adreno-metal-plugin16', 'ios27': 'adreno-metal-plugin27', 'macos27': 'adreno-metal-plugin-macos27'}[args.target]
 bundle = OUT / 'NativeAdrenoMetal.bundle'
 # macOS bundles keep the executable in Contents/MacOS; Turnip stays beside it (turnip::libraryPath).
 contents = bundle / 'Contents' if MACOS else bundle
@@ -40,7 +40,7 @@ if OUT.exists():
 code_dir.mkdir(parents=True)
 resources.mkdir(parents=True, exist_ok=True)
 sdk = subprocess.check_output(['xcrun', '--sdk', 'macosx' if MACOS else 'iphoneos', '--show-sdk-path'], text=True).strip()
-base = ['xcrun', 'clang', '-target', {'ios': 'arm64-apple-ios17.0', 'ios27': 'arm64e-apple-ios27.0', 'macos27': 'arm64e-apple-macos27.0'}[args.target], '-isysroot', sdk, '-O2', '-g', '-Wall', '-Wextra', '-Werror',
+base = ['xcrun', 'clang', '-target', {'ios': 'arm64-apple-ios17.0', 'ios16': 'arm64-apple-ios16.0', 'ios27': 'arm64e-apple-ios27.0', 'macos27': 'arm64e-apple-macos27.0'}[args.target], '-isysroot', sdk, '-O2', '-g', '-Wall', '-Wextra', '-Werror', '-Wno-unguarded-availability-new',
         '-fstack-protector-strong']
 source_hash = hashlib.sha256()
 for path in sorted((ROOT / 'drivers/AdrenoMetal').rglob('*')):
@@ -144,7 +144,7 @@ assert re.search(r'^Page size=4096$', turnip_detail, re.M)
 (contents / 'Info.plist').write_bytes(plistlib.dumps(dict(
     CFBundleIdentifier='org.blu-sharky.NativeAdrenoMetal', CFBundleExecutable='NativeAdrenoMetal', CFBundlePackageType='BNDL',
     CFBundleVersion='1', CFBundleShortVersionString='1', NSPrincipalClass='NativeAdrenoMetalDevice',
-    **({'LSMinimumSystemVersion': '27.0'} if MACOS else {'MinimumOSVersion': '27.0' if IOS27 else '17.0'})), fmt=plistlib.FMT_XML))
+    **({'LSMinimumSystemVersion': '27.0'} if MACOS else {'MinimumOSVersion': '27.0' if IOS27 else ('16.0' if args.target == 'ios16' else '17.0')})), fmt=plistlib.FMT_XML))
 subprocess.run(['codesign', '--force', '--sign', '-', '--pagesize', '4096', '--identifier', 'org.blu-sharky.NativeAdrenoMetal',
                 bundle], check=True)
 subprocess.run(['codesign', '--verify', '--strict', bundle], check=True)

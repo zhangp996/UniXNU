@@ -118,7 +118,7 @@ def build_plugin(target):
     # Replay is a diagnostic capture from a host GPU simulation, not a runtime
     # dependency. Do not require unrelated test fixtures in a release build.
     script('build-adreno-metal-plugin.py', '--target', target, '--no-replay', '--reuse-bridge')
-    return ROOT / 'build' / {'ios27': 'adreno-metal-plugin27', 'macos27': 'adreno-metal-plugin-macos27'}.get(target, 'adreno-metal-plugin')
+    return ROOT / 'build' / {'ios16': 'adreno-metal-plugin16', 'ios27': 'adreno-metal-plugin27', 'macos27': 'adreno-metal-plugin-macos27'}.get(target, 'adreno-metal-plugin')
 
 
 def build_boot_shims(work, base=None):
