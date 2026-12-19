@@ -66,6 +66,7 @@ if args.target in ('ios', 'ios16', 'ios27', 'macos27'):
     find = lambda tool: read(['xcrun', '--sdk', sdk_name, '--find', tool])
     triple = {'ios': 'arm64-apple-ios17.0', 'ios16': 'arm64-apple-ios16.0', 'ios27': 'arm64e-apple-ios27.0', 'macos27': 'arm64e-apple-macos27.0'}[args.target]
     flags = ['-target', triple, '-isysroot', sdk, '-fstack-protector-strong']
+    link_flags = flags + ['-Wl,-fixup_chains']
     cross = ROOT / ('build/mesa-tu-%s.cross' % args.target)
     cross.parent.mkdir(exist_ok=True)
     cross.write_text(
@@ -73,8 +74,8 @@ if args.target in ('ios', 'ios16', 'ios27', 'macos27'):
         % (find('clang'), find('clang++'), find('clang'), find('ar'), find('strip')) +
         "[host_machine]\nsystem = 'darwin'\ncpu_family = 'aarch64'\ncpu = 'arm64'\nendian = 'little'\n"
         "[properties]\nneeds_exe_wrapper = true\n[built-in options]\n" +
-        ''.join('%s = %r\n' % (k, flags) for k in ('c_args', 'cpp_args', 'objc_args', 'c_link_args', 'cpp_link_args',
-                                                    'objc_link_args')))
+        ''.join('%s = %r\n' % (k, link_flags if k.endswith('_link_args') else flags)
+                for k in ('c_args', 'cpp_args', 'objc_args', 'c_link_args', 'cpp_link_args', 'objc_link_args')))
     setup += ['--cross-file', cross]
     # Release with NDEBUG for the tablet: Mesa's default debugoptimized keeps assertions and NIR validation after
     # every pass, which the tablet's pipeline makings paid for (int-143: 58 pipeline states took 68 s). The host
