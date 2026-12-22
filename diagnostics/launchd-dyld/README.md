@@ -25,6 +25,8 @@
 | `C-qemu-repro.sh` | C. WSL QEMU 复现：`preflight` / `esp`（UniXNU 加载器冒烟）/ `fixture`（内核入口到 `_panic`）/ `slice-os`（切出 OS 窗口）/ `all` |
 | `B-bisect.sh` | B. 真机二分工具：`args`、`snapshot`、`build`（dry-run 默认，`--execute` 才重建）、`capture`（WSL 串口抓取）、`checklog`（日志按 R1–R7 归类） |
 | `B-steps-and-record-template.md` | B0–B14 步骤表（命令/期望/结论映射/两来源差异）与单次运行记录模板 |
+| `S0-session-collect.sh` | S0 上机会话采集：设备 fastboot 状态、三个仓的 branch/HEAD/status/未提交改动、out 产物 JSON/哈希/关键字段、调用 A-static；默认不 flash/不 reboot，只有显式 `--boot` 才 `fastboot boot` |
+| `S0-decision-tree.md` | 从 S0 采集结果到 R1–R7 的最小改动与重建命令判定树 |
 
 所有脚本的输出只写到 `$REPORT_DIR`（默认 `$PWD/launchd-dyld-report`），不写入仓库；`C-qemu-repro.sh` 会在 `$REPORT_DIR/C-qemu/qemu-wrapper/` 建私有 QEMU 包装器来指向 AAVMF，不动系统目录。
 
@@ -38,6 +40,7 @@
 export UNIXNU_DIR=/opt/UniXNU                         # 你的主仓 checkout
 export DEVICE_DIR=/opt/in2020/UniXNU-instantnoodlep   # 板级仓（不是 -10-27）
 export UEFI_DIR=/opt/in2020/uefi-instantnoodlep
+export SOC_DIR=/opt/in2020/UniXNU-sm8250-common       # 第三个仓（feeds.toml 的 ../UniXNU-sm8250-common）
 export REPORT_DIR="$PWD/launchd-dyld-report"          # 证据输出目录
 ```
 
@@ -137,6 +140,30 @@ bash "$D/C-qemu-repro.sh" preflight     # 先看工具/子模块/产物缺项，
 - 到 `load_init_program: attempting to load` 后超时并出现 dyld/launchd/共享缓存行 → QEMU 侧复现，用同参数/同卷对照真机 → **R1/R4**；
 - 内核入口就超时/无 UART → QEMU/DarwinBoot/AAVMF 配置问题，不作根因结论。
 
+## 6.5 S0. 上机会话采集（手机已连接本地 WSL 后一键执行）
+
+```bash
+D=/workspace/UniXNU-okkbqvvp/diagnostics/launchd-dyld
+export REPORT_DIR="$PWD/launchd-dyld-report"
+# 默认采集：只读 fastboot devices/getvar all + 三仓状态 + out 产物 + A-static；不 flash、不 reboot
+bash "$D/S0-session-collect.sh"
+
+# 需要启动验证时显式加 --boot（仅执行 fastboot boot <image>；可选串口抓取）
+bash "$D/S0-session-collect.sh" --boot --capture-seconds 90
+bash "$D/S0-session-collect.sh" --boot-image "$REPORT_DIR/B/B7-rootuuid/boot.img" --boot
+```
+
+- 会话目录默认为 `$REPORT_DIR/sessions/s0-<UTC>`（可用 `--label`/`--out` 指定），包含：
+  - `device/`：`fastboot-devices.txt`、`fastboot-getvar-all.txt`、解析后的 `fastboot-summary.{json,txt}`（unlocked、current-slot、slot-count、partition-size 等）；
+  - `repos/`：`unixnu.txt`、`instantnoodlep.txt`、`sm8250-common.txt`、`repos-summary.txt`（branch/HEAD/status/dirty/未提交计数）、`unixnu-submodules.txt`；
+  - `artifacts/`：`payload.json`、`boot.json`、`kernel.json`、`xnu-inputs.json`、`runtime-inputs.json`、`userdata-root.json`、哈希、`.config` 的 `CONFIG_XNU_*` 摘录、配置快照、`artifacts-summary.json`（`kernel_args`、`ramdisk_bytes`、`root_match_volume_uuid`、trust cache、warnings）；
+  - `A-static/`：以 `REPORT_DIR=<session>` 运行 `A-static-checks.sh` 的结果；
+  - `boot/`：默认写 `NOT-RUN.txt`；仅 `--boot` 时写 `boot-cmd.txt`（fastboot boot 输出）、`serial.log`、`checklog.txt`（可用 `--serial-port`/`SERIAL_PORT` 指定串口，默认 `/dev/ttyACM0`）；
+  - `summary.txt`、`TO-RETURN.txt`（需要回传的小文件清单）、`manifest.sha256`、`session.log`。
+- 安全：脚本不执行 `fastboot flash/reboot/set_active/erase/format/oem`；不复制/打印 `UNIXNU_UNIQUE_CHIP_ID`、`unixnu.local.toml`、Data seed 内容或 IPSW。
+- 隐私：`device/fastboot-getvar-all.txt` 含设备 `serialno`，回传前可按需脱敏。
+- 采集结果判定：见 [`S0-decision-tree.md`](./S0-decision-tree.md)。
+
 ## 7. B. 真机二分（步骤表与模板）
 
 见 [`B-steps-and-record-template.md`](./B-steps-and-record-template.md)：B0 基线 → B1 抓日志 → B2 归类 → B3–B5 `native-ufs-probe=10/11/12` → B6 `=14/13` 内存 → B7 根卷 UUID 纠正 → B8 `cs_debug=1` → B9 AMFI 对照 → B10 diagnostic overlay/`boot-progress=2` → B11 `--owner-trust-cache` → B12 `launchd_unsecure_cache=1`（仅当 A2 找到解析点）→ B13 Data/早期任务 → B14 QEMU 交叉。每行都有 WSL 命令、期望信号、R 映射与两来源差异；文末含单次运行记录模板（Markdown + YAML 骨架）。
@@ -164,6 +191,6 @@ bash "$D/C-qemu-repro.sh" preflight     # 先看工具/子模块/产物缺项，
 
 ## 10. 未验证声明
 
-- 本目录脚本只做了编写、`bash -n` 语法检查，以及在云端工作区快照上的**无产物空跑/合成输入测试**（A 脚本在无 `out/`、无镜像时按设计报告缺失；B 只测了 `args`/dry-run 命令生成/合成日志的 `checklog`；C 只测了 `preflight` 对缺失工具的逐项报告）。**没有对任何真实镜像、QEMU 或真机运行，也没有验证过任何根因结论**；任何“期望输出”都不是已观察结果。
+- 本目录脚本只做了编写、`bash -n` 语法检查，以及在云端工作区快照上的**无产物空跑/合成输入测试**（A 脚本在无 `out/`、无镜像时按设计报告缺失；B 只测了 `args`/dry-run 命令生成/合成日志的 `checklog`；C 只测了 `preflight` 对缺失工具的逐项报告；S0 只测了 `--no-device`、缺失 fastboot、合成 `fastboot getvar all` 输出与合成 `out/` JSON 的解析路径）。**没有对任何真实镜像、QEMU、fastboot 设备或真机运行，也没有验证过任何根因结论**；任何“期望输出/判定树结论”都不是已观察结果。
 - 工作区 `drivers/*`、`kits/*` 子模块为空，云端没有 `out/` 产物、IPSW、Data seed 或平台种子，因此 A/C/B 的实际结果以用户 WSL 执行输出为准。
 - `launchd_unsecure_cache`、`kona-publish-reverse`（在用户分支上的实现）、`cache=0/0` 的发射者均不在本工作区源码中；文中涉及它们的判断均标注为待实测/条件执行，未做猜测性结论。

@@ -47,6 +47,21 @@ if [ -z "${DEVICE_DIR:-}" ] || [ ! -f "$DEVICE_DIR/board.toml" ]; then
 fi
 DEVICE_DIR="$(cd "$DEVICE_DIR" && pwd)"
 
+# Shared SoC repository (feeds.toml "sm8250" local = ../UniXNU-sm8250-common).
+if [ -z "${SOC_DIR:-}" ]; then
+  for _cand in /opt/in2020/UniXNU-sm8250-common \
+               "$UNIXNU_DIR/../UniXNU-sm8250-common" \
+               "$DEVICE_DIR/../UniXNU-sm8250-common" \
+               "$PWD/UniXNU-sm8250-common" \
+               "/workspace/UniXNU-sm8250-common"; do
+    if [ -d "$_cand" ] && { [ -f "$_cand/soc.toml" ] || [ -d "$_cand/.git" ]; }; then
+      SOC_DIR="$_cand"
+      break
+    fi
+  done
+fi
+: "${SOC_DIR:=}"
+
 # Optional inputs. Empty is allowed; the scripts report what is missing.
 if [ -z "${UEFI_DIR:-}" ]; then
   for _cand in /opt/in2020/uefi-instantnoodlep \
@@ -77,7 +92,7 @@ if [ -z "${IPSW:-}" ]; then
 fi
 : "${IPSW:=}"
 
-export UNIXNU_DIR DEVICE_DIR UEFI_DIR OUT_DIR BOOT_DIR SEED DTB KERNEL IPSW
+export UNIXNU_DIR DEVICE_DIR SOC_DIR UEFI_DIR OUT_DIR BOOT_DIR SEED DTB KERNEL IPSW
 export OS_PROFILE CONFIG_NAME REPORT_DIR
 
 diag_have() {

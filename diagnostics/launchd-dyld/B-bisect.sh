@@ -145,6 +145,10 @@ cmd_build() {
   [ -n "$dtb" ] && boot_extra+=(--dtb "$dtb")
   [ -n "$fd" ] && boot_extra+=(--fd "$fd")
 
+  local -a kernel_extra=()
+  if [ -n "$seed_file" ] && [ -f "$seed_file" ]; then
+    kernel_extra+=(--data-ramdisk "$seed_file")
+  fi
   local payload_extra=("${extra_args[@]}")
   [ -n "$owner_tc" ] && payload_extra+=(--owner-trust-cache "$owner_tc")
   [ -n "$trust_file" ] && [ -z "$owner_tc" ] && payload_extra+=(--trust-cache "$trust_file")
@@ -165,7 +169,7 @@ cmd_build() {
   say "        UNIXNU_UNIQUE_CHIP_ID=$([ -n "${UNIXNU_UNIQUE_CHIP_ID:-}" ] && echo set || echo 'NOT SET (payload may refuse if board.toml requires it)')"
   say "计划执行的命令:"
   if [ "$rebuild" -eq 1 ]; then
-    say "  ${env_prefix}\"$UNIXNU_DIR/unixnu\" kernel ${common[*]} ${job_args[*]}"
+    say "  ${env_prefix}\"$UNIXNU_DIR/unixnu\" kernel ${common[*]} ${job_args[*]} ${kernel_extra[*]}"
   fi
   say "  ${env_prefix}\"$UNIXNU_DIR/unixnu\" payload ${common[*]} ${job_args[*]} ${payload_extra[*]}"
   say "  \"$UNIXNU_DIR/unixnu\" bootimg ${common[*]} ${job_args[*]} --ramdisk $OUT_DIR/payload/payload.img -o $run_dir/boot.img ${boot_extra[*]}"
@@ -180,9 +184,9 @@ cmd_build() {
   local rc=0
   if [ "$rebuild" -eq 1 ]; then
     if [ "$diag_amfi" -eq 1 ]; then
-      UNIXNU_DIAGNOSTIC_AMFI=1 "$UNIXNU_DIR/unixnu" kernel "${common[@]}" "${job_args[@]}" 2>&1 | tee "$run_dir/kernel.log" || rc=${PIPESTATUS[0]}
+      UNIXNU_DIAGNOSTIC_AMFI=1 "$UNIXNU_DIR/unixnu" kernel "${common[@]}" "${job_args[@]}" "${kernel_extra[@]}" 2>&1 | tee "$run_dir/kernel.log" || rc=${PIPESTATUS[0]}
     else
-      "$UNIXNU_DIR/unixnu" kernel "${common[@]}" "${job_args[@]}" 2>&1 | tee "$run_dir/kernel.log" || rc=${PIPESTATUS[0]}
+      "$UNIXNU_DIR/unixnu" kernel "${common[@]}" "${job_args[@]}" "${kernel_extra[@]}" 2>&1 | tee "$run_dir/kernel.log" || rc=${PIPESTATUS[0]}
     fi
     if [ "$rc" -ne 0 ]; then say "kernel step failed (rc=$rc); 见 $run_dir/kernel.log"; return "$rc"; fi
   fi
